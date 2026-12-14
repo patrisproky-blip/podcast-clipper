@@ -3,6 +3,7 @@
 Není to tak chytré jako Claude (nerozumí obsahu), ale hledá to, co obvykle funguje: živé, hlasité, rychlé úseky
 s otázkami, emocemi a silnými slovy, které začínají zajímavou větou a končí dokončenou myšlenkou.
 """
+import bisect
 import re
 
 from selector import _sentence_units, finalize
@@ -76,7 +77,7 @@ def select_local(transcript, cfg):
     raw = sorted(c[0] for c in cands)
     out = []
     for sc, win, dur in cands:
-        rank = raw.index(sc) / max(1, len(raw) - 1)
+        rank = bisect.bisect_left(raw, sc) / max(1, len(raw) - 1)
         best = max(win, key=lambda u: (("?" in u["text"]) * 2 + len(_STRONG_RE.findall(u["text"])) + bool(u.get("loud"))))
         hook = _clean(best["text"], 90)
         why = []

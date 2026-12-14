@@ -310,13 +310,19 @@ def select_moments(transcript, cfg):
     client = anthropic.Anthropic()  # čte ANTHROPIC_API_KEY z prostředí
     per_chunk = _per_chunk(cfg, len(chunks))
 
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(part):
+        return _ask(client, cfg, _format(part), per_chunk)
+
     candidates = []
-    for part in chunks:
-        for c in _ask(client, cfg, _format(part), per_chunk):
-            try:
-                candidates.append({**c, "start": float(c["start"]), "end": float(c["end"])})
-            except (KeyError, TypeError, ValueError):
-                continue
+    with ThreadPoolExecutor(max_workers=min(4, len(chunks))) as pool:      # části přepisu se posílají souběžně
+        for got in pool.map(one, chunks):
+            for c in got:
+                try:
+                    candidates.append({**c, "start": float(c["start"]), "end": float(c["end"])})
+                except (KeyError, TypeError, ValueError):
+                    continue
     return finalize(candidates, transcript, cfg)
 
 

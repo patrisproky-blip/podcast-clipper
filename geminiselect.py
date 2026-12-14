@@ -61,7 +61,7 @@ def select_gemini(transcript, cfg, key, log=print):
     candidates, ok = [], 0
     for i, p in enumerate(parts):
         if i:
-            time.sleep(6)      # bezplatná kvóta je omezená na počet dotazů za minutu
+            time.sleep(2)      # krátká pauza; při vyčerpané kvótě si pomůže zpomalení v ask()
         try:
             text = ask(key, p["prompt"], log)
         except Unavailable:

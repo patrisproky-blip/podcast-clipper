@@ -95,24 +95,40 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
     out_dir.mkdir(parents=True, exist_ok=True)
     words = all_words(transcript)
 
-    results = []
-    for i, clip in enumerate(clips, 1):
-        name = f"{i:02d}_{slugify(clip['title'])}.mp4"
-        log(f"Renderuji {i}/{len(clips)}: {clip['title']} ({clip['start']:.0f}–{clip['end']:.0f} s)")
-        prog(65 + int(33 * (i - 1) / len(clips)), f"Vytvářím klip {i} z {len(clips)}: 0 %")
-        layout = render_clip(
-            info["path"], clip, words, cfg, out_dir / name,
-            on_progress=lambda f, i=i: prog(65 + int(33 * (i - 1 + f) / len(clips)),
-                                            f"Vytvářím klip {i} z {len(clips)}: {int(f * 100)} %"))
-        if i == 1:
-            import renderer
-            log(f"Rozložení: {layout}, detekce tváří: {renderer.DETECTOR}")
-        results.append({
+    import os
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    n = len(clips)
+    cpus = os.cpu_count() or 4
+    workers = max(1, min(n, 1 if cpus < 6 else 2 if cpus < 12 else 3))      # víc klipů najednou využije procesor lépe
+    fracs, lock = [0.0] * n, threading.Lock()
+
+    def report(i, f):
+        with lock:
+            fracs[i] = f
+            done = sum(fracs)
+            prog(65 + int(33 * done / n), f"Vytvářím klipy ({sum(1 for v in fracs if v >= 1)} z {n} hotovo): {int(100 * done / n)} %")
+
+    def work(item):
+        i, clip = item
+        name = f"{i + 1:02d}_{slugify(clip['title'])}.mp4"
+        log(f"Renderuji {i + 1}/{n}: {clip['title']} ({clip['start']:.0f}–{clip['end']:.0f} s)")
+        layout = render_clip(info["path"], clip, words, cfg, out_dir / name, on_progress=lambda f: report(i, f))
+        report(i, 1.0)
+        return {
             **clip,
             "file": name,
             "layout": layout,
             **({"source_link": f"https://youtu.be/{vid}?t={int(clip['start'])}"} if info.get("url") else {}),
-        })
+        }
+
+    prog(65, f"Vytvářím klipy (0 z {n} hotovo): 0 %")
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(work, enumerate(clips)))        # pořadí výsledků zůstává
+    if results:
+        import renderer
+        log(f"Rozložení: {results[0]['layout']}, detekce tváří: {renderer.DETECTOR}, souběžně klipů: {workers}")
 
     (out_dir / "clips.json").write_text(
         json.dumps({"video": info["title"], "id": vid, "clips": results}, ensure_ascii=False, indent=2),
