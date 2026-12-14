@@ -39,7 +39,7 @@ def prepare_video(url, cfg, log=print, progress=None):
     prog(3, "Stahuji video")
     info = download_video(
         url, work, cfg["video_max_height"],
-        on_progress=lambda f: prog(3 + int(12 * f), "Stahuji video"),
+        on_progress=lambda f: prog(3 + int(12 * f), f"Stahuji video: {int(f * 100)} %"),
     )
     if not info.get("id"):            # část živého streamu: lokální soubor
         info["id"] = "live-" + slugify(Path(info["path"]).stem, 40)
@@ -51,8 +51,9 @@ def prepare_video(url, cfg, log=print, progress=None):
     log("Přepisuji řeč (první spuštění stáhne model Whisper)...")
     transcript = transcribe(
         info["path"], cfg, transcript_path(cfg, vid),
-        progress=lambda f: prog(15 + int(40 * f), "Přepisuji řeč"),
+        progress=lambda f: prog(15 + int(40 * f), f"Přepisuji řeč: {int(f * 100)} %"),
         duration=info.get("duration"), log=log,
+        on_stage=lambda t, f: prog(15 + int(5 * f), t),
     )
     if "loud" not in transcript:
         try:
@@ -95,8 +96,11 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
     for i, clip in enumerate(clips, 1):
         name = f"{i:02d}_{slugify(clip['title'])}.mp4"
         log(f"Renderuji {i}/{len(clips)}: {clip['title']} ({clip['start']:.0f}–{clip['end']:.0f} s)")
-        prog(65 + int(33 * (i - 1) / len(clips)), f"Vytvářím klip {i} z {len(clips)}")
-        layout = render_clip(info["path"], clip, words, cfg, out_dir / name)
+        prog(65 + int(33 * (i - 1) / len(clips)), f"Vytvářím klip {i} z {len(clips)}: 0 %")
+        layout = render_clip(
+            info["path"], clip, words, cfg, out_dir / name,
+            on_progress=lambda f, i=i: prog(65 + int(33 * (i - 1 + f) / len(clips)),
+                                            f"Vytvářím klip {i} z {len(clips)}: {int(f * 100)} %"))
         if i == 1:
             import renderer
             log(f"Rozložení: {layout}, detekce tváří: {renderer.DETECTOR}")

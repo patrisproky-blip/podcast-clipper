@@ -558,7 +558,7 @@ def start_live(url):
     def run():
         try:
             live.record(url, live_dir, sess, chunk_s, on_part, lambda: bool(job.get("cancel")),
-                        lambda t: job.update(stage=t), log=lambda m: job["log"].append(str(m)))
+                        lambda t, p=None: job.update(stage=t, **({'pct': p} if p is not None else {})), log=lambda m: job["log"].append(str(m)))
             job.update(status="done", pct=100, stage=f"Stream skončil, nahráno částí: {job.get('parts', 0)}")
         except Exception as e:  # noqa: BLE001
             job.update(status="error", stage="Chyba", error=str(e)[:400] or type(e).__name__)

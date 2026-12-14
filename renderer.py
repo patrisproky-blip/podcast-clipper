@@ -503,7 +503,7 @@ def blend_at(frame, premul, inv_alpha, y0):
 
 # ---------------------------------------------------------------- hlavní funkce
 
-def render_clip(src, clip, words, cfg, out_path):
+def render_clip(src, clip, words, cfg, out_path, on_progress=None):
     out_path = Path(out_path).resolve()
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -571,6 +571,8 @@ def render_clip(src, clip, words, cfg, out_path):
                     blend_hook(composed, hook_img[0], hook_img[1], min(1.0, (HOOK_S - t) / 0.4, 1.0 if t >= 0.12 else t / 0.12))
                 proc.stdin.write(composed.tobytes())
                 i += 1
+                if on_progress and n_frames and i % 15 == 0:
+                    on_progress(min(1.0, i / n_frames))
         except BrokenPipeError:
             pass  # ffmpeg skončil předčasně, důvod vyčteme z logu níž
         finally:

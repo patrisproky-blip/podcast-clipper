@@ -69,7 +69,12 @@ def record(url, out_dir, session, chunk_s, on_part, should_stop, on_status, log=
         on_status(f"Nahrávám živě: část {idx}")
         started = time.time()
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden_subprocess_kwargs())
+        last = 0
         while proc.poll() is None:
+            el = time.time() - started
+            if el - last >= 5:
+                last = el
+                on_status(f"Nahrávám živě: část {idx}, {int(el // 60)} z {int(chunk_s // 60)} min", min(99, int(100 * el / chunk_s)))
             if should_stop():
                 try:
                     proc.stdin.write(b"q")      # korektně dokončí soubor

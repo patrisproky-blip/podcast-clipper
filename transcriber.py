@@ -62,7 +62,41 @@ def _record_speed(cfg, model, audio_s, elapsed_s):
         pass
 
 
-def transcribe(video_path, cfg, cache_path, progress=None, duration=None, log=print):
+def _download_model(name, on_stage):
+    """Při prvním spuštění stáhne model řeči s procenty. Kdykoli něco selže, nic se neděje a model stáhne knihovna sama."""
+    try:
+        from faster_whisper.utils import _MODELS
+        from huggingface_hub import snapshot_download
+        repo = _MODELS.get(name)
+        if not repo:
+            return
+        patterns = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
+        try:
+            snapshot_download(repo, allow_patterns=patterns, local_files_only=True)
+            return                                  # už je stažený
+        except Exception:  # noqa: BLE001
+            pass
+        from tqdm.auto import tqdm
+        bars = {}
+
+        class _Bar(tqdm):
+            def update(self, n=1):
+                r = super().update(n)
+                if getattr(self, "unit", "") == "B":
+                    bars[id(self)] = (self.n, self.total or 0)
+                    tot = sum(t for _, t in bars.values())
+                    if tot:
+                        on_stage(f"Stahuji model řeči (jen poprvé): {int(100 * sum(n for n, _ in bars.values()) / tot)} %",
+                                 min(1.0, sum(n for n, _ in bars.values()) / tot))
+                return r
+
+        on_stage("Stahuji model řeči (jen poprvé): 0 %", 0.0)
+        snapshot_download(repo, allow_patterns=patterns, tqdm_class=_Bar)
+    except Exception:  # noqa: BLE001
+        return
+
+
+def transcribe(video_path, cfg, cache_path, progress=None, duration=None, log=print, on_stage=None):
     cache = Path(cache_path)
     if cache.exists():
         return json.loads(cache.read_text(encoding="utf-8"))
@@ -79,6 +113,8 @@ def transcribe(video_path, cfg, cache_path, progress=None, duration=None, log=pr
     kw = {"device": cfg["whisper_device"], "compute_type": cfg["whisper_compute_type"]}
     if cfg["whisper_device"] == "cpu":
         kw["cpu_threads"] = _threads()   # výchozí jsou jen 4 vlákna, na silnějších procesorech to zbytečně brzdí
+    if on_stage:
+        _download_model(model_name, on_stage)
     try:
         model = WhisperModel(model_name, **kw)
     except Exception as e:  # noqa: BLE001
