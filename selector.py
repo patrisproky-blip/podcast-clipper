@@ -219,6 +219,8 @@ def _snap(clip, words, duration, cfg=None, starts=None, ends=None):
         ei = si
     if cfg:
         si, ei = _fit_sentences(si, ei, words, cfg["min_clip_seconds"] - 3, cfg["max_clip_seconds"] + 5)
+    while si < ei - 8 and words[si]["w"].lower() in _FILLERS:       # klip nezačíná „ehm“
+        si += 1
     start = max(0.0, words[si]["start"] - 0.15)
     end = min(duration, words[ei]["end"] + 0.35)
     return {**clip, "start": round(start, 2), "end": round(end, 2)}
@@ -233,6 +235,32 @@ def _per_chunk(cfg, n_chunks):
     return max(3, math.ceil(cfg["clips_per_video"] * 2 / max(1, n_chunks)))
 
 
+_FILLERS = {"ehm", "ehm,", "hm", "hm,", "hmm", "hmm,", "eh", "eh,", "uh", "uh,", "um", "um,", "mm", "mm,"}
+
+
+def _clip_words(words, starts, c):
+    i = bisect.bisect_left(starts, c["start"] - 0.01)
+    j = bisect.bisect_right(starts, c["end"])
+    return [w["w"] for w in words[i:j]]
+
+
+def _quality_ok(tokens, dur, stream):
+    """Vyřadí zjevně špatné klipy: skoro bez řeči nebo se zacyklenou (halucinovanou) větou."""
+    if dur <= 0:
+        return False
+    toks = [t.lower().strip(".,!?…") for t in tokens if t.strip()]
+    if len(toks) / dur < (0.5 if stream else 0.9):          # málo řeči (u streamu bývá víc ticha a hry)
+        return False
+    if len(toks) >= 12 and len(set(toks)) / len(toks) < 0.35:  # pořád dokola ta samá slova
+        return False
+    return True
+
+
+def _similar(a, b):
+    sa, sb = set(a), set(b)
+    return bool(sa and sb) and len(sa & sb) / min(len(sa), len(sb)) > 0.7 and min(len(sa), len(sb)) >= 6
+
+
 def finalize(candidates, transcript, cfg):
     """Přichytí klipy na slova, vyřadí příliš krátké/dlouhé a překrývající se, vybere nejlepší."""
     segments = transcript["segments"]
@@ -240,20 +268,33 @@ def finalize(candidates, transcript, cfg):
     duration = transcript.get("duration") or (segments[-1]["end"] if segments else 0)
 
     starts, ends = [w["start"] for w in words], [w["end"] for w in words]
+    stream = cfg.get("clip_style") == "stream"
+    loud = set(int(x) for x in transcript.get("loud") or [])
     ok = []
     for c in candidates:
         c = _snap(c, words, duration, cfg, starts, ends)
         length = c["end"] - c["start"]
-        if cfg["min_clip_seconds"] - 3 <= length <= cfg["max_clip_seconds"] + 5 and c.get("score", 0) >= cfg.get("min_score", 0):
-            ok.append(c)
+        if not (cfg["min_clip_seconds"] - 3 <= length <= cfg["max_clip_seconds"] + 5 and c.get("score", 0) >= cfg.get("min_score", 0)):
+            continue
+        toks = _clip_words(words, starts, c)
+        if words and not _quality_ok(toks, length, stream):
+            continue
+        if loud:      # objektivní signál navíc: kolik klipu je hlasitých (emoce), rozhoduje při podobném skóre
+            lf = sum(1 for t in range(int(c["start"]), int(c["end"]) + 1) if t in loud) / max(1.0, length)
+            c["_rank"] = c.get("score", 0) + (12 if stream else 6) * min(1.0, lf * 2)
+        c["_toks"] = toks
+        ok.append(c)
 
-    ok.sort(key=lambda c: c.get("score", 0), reverse=True)
+    ok.sort(key=lambda c: c.get("_rank", c.get("score", 0)), reverse=True)
     chosen = []
     for c in ok:
-        if all(_overlap(c, k) < 0.3 for k in chosen):
+        if all(_overlap(c, k) < 0.3 and not _similar(c["_toks"], k["_toks"]) for k in chosen):
             chosen.append(c)
         if len(chosen) >= cfg["clips_per_video"]:
             break
+    for c in chosen:
+        c.pop("_rank", None)
+        c.pop("_toks", None)
     chosen.sort(key=lambda c: c["start"])
     return chosen
 

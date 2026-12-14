@@ -521,9 +521,8 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
             layout, track = "stream", None
         else:
             times, faces_per = analyze_faces(cap, fps, n_frames)
-            layout = choose_layout(faces_per, W)
-            if cfg.get("layout_mode") == "speaker":
-                layout = "single"       # jeden velký záběr, kamera přejíždí na toho, kdo mluví
+            # výchozí je jeden velký záběr, kamera přejíždí na toho, kdo mluví; dva lidé pod sebou jen na přání
+            layout = choose_layout(faces_per, W) if cfg.get("layout_mode") == "split" else "single"
             track = build_tracks(times, faces_per, W, layout)
         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 

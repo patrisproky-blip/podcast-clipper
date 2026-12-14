@@ -13,7 +13,7 @@ DEFAULTS = {
     "clip_style": "general",       # "general", "thisorthat" (hra To nebo to) nebo "stream"
     "photo_source": "web",         # fotky ve videích To nebo to: "web" (vyhledávání obrázků), "pixabay" (klíč) nebo "none"
     "encoder": "cpu",              # cpu | gpu | auto (AMD AMF, s automatickým návratem na CPU)
-    "layout_mode": "auto",         # "auto" = podcast, "stream" = hra nahoře a kamera dole
+    "layout_mode": "speaker",      # speaker = jeden záběr, split = dva lidé pod sebou, stream = hra nahoře a kamera dole
     "stream_cam_corner": "br",
     "stream_cam_size": 26,
     "claude_model": "claude-sonnet-5-5",

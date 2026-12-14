@@ -91,8 +91,8 @@ def build_cfg():
         cfg["encoder"] = "cpu"
     if cfg.get("photo_source") not in ("web", "pixabay", "none"):
         cfg["photo_source"] = "web"
-    if cfg.get("layout_mode") not in ("auto", "speaker", "stream"):
-        cfg["layout_mode"] = "auto"
+    if cfg.get("layout_mode") not in ("split", "speaker", "stream"):
+        cfg["layout_mode"] = "speaker"         # starší „auto“ (dva lidé pod sebou) se mění na jeden záběr
     if cfg.get("stream_cam_corner") not in ("br", "bl", "tr", "tl"):
         cfg["stream_cam_corner"] = "br"
     cfg["stream_cam_size"] = max(10, min(50, int(cfg.get("stream_cam_size") or 26)))
@@ -891,7 +891,7 @@ def api_save_settings():
             s.pop("eleven_key", None)
     if "photo_source" in data and data["photo_source"] not in ("web", "pixabay", "none"):
         return jsonify(error="Neznámý zdroj fotek."), 400
-    if "layout_mode" in data and data["layout_mode"] not in ("auto", "speaker", "stream"):
+    if "layout_mode" in data and data["layout_mode"] not in ("auto", "split", "speaker", "stream"):
         return jsonify(error="Neznámé rozložení videa."), 400
     if "stream_cam_corner" in data and data["stream_cam_corner"] not in ("br", "bl", "tr", "tl"):
         return jsonify(error="Neznámá poloha kamery."), 400

@@ -76,11 +76,14 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
         try:
             from renderer import detect_stream_layout
             lay = detect_stream_layout(info["path"])
+            keep_cam = cfg.get("layout_mode") == "stream"       # kamera dole jen když si to uživatel výslovně zvolil
             cfg = dict(cfg)
             if lay["corner"] == "speaker":
                 cfg["layout_mode"] = "speaker"
-            else:
+            elif keep_cam and lay["corner"] != "none":
                 cfg.update(layout_mode="stream", stream_cam_corner=lay["corner"], stream_cam_size=lay["size"])
+            else:                                               # jeden záběr: jen hra, bez spodní kamery
+                cfg.update(layout_mode="stream", stream_cam_corner="none")
             log(f"Rozložení streamu: {lay['corner']} ({lay['size']} %)")
         except Exception as e:  # noqa: BLE001
             log(f"Rozložení streamu se nepodařilo zjistit ({e}), použije se výchozí.")
