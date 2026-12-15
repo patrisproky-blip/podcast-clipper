@@ -209,6 +209,9 @@ def worker():
 
         try:
             cfg = build_cfg()
+            if job.get("live"):
+                cfg["manual_marks"] = job.get("marks") or []
+                cfg["marks_only"] = bool(job.get("marks_only"))
             if job.get("live") or job.get("stream"):
                 if job.get("live"):
                     cfg["local_title"] = job["title"]
@@ -437,6 +440,25 @@ def api_update_status():
     return jsonify(update_state)
 
 
+@app.post("/api/jobs/<jid>/mark")
+def api_mark(jid):
+    """Označí „tohle byl dobrý moment“: klip kolem něj se vytvoří z právě nahrávané části."""
+    j = jobs.get(jid)
+    if not j or j.get("kind") != "live" or j["status"] != "running":
+        return jsonify(error="Nahrávání už neběží."), 400
+    j["marks"].append(time.time())
+    return jsonify(ok=True, count=len(j["marks"]))
+
+
+@app.post("/api/jobs/<jid>/marks-only")
+def api_marks_only(jid):
+    j = jobs.get(jid)
+    if not j or j.get("kind") != "live":
+        return jsonify(error="Úloha nenalezena."), 404
+    j["marks_only"] = bool((request.json or {}).get("value"))
+    return jsonify(ok=True)
+
+
 @app.post("/api/jobs/<jid>/stop")
 def api_stop_job(jid):
     job = jobs.get(jid)
@@ -510,6 +532,8 @@ def _public_job(j):
     d = {k: v for k, v in j.items() if k not in _HIDDEN_JOB_KEYS}
     d["log"] = j["log"][-12:]
     d["parts"] = len(j.get("prompts") or [])
+    d["mark_count"] = len(j.get("marks") or [])
+    d["marks"] = None
     return d
 
 
@@ -545,13 +569,19 @@ def start_live(url):
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live")
-    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0)
+    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], marks_only=False)
     chunk_s = max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
     live_dir = DATA / "live"
 
-    def on_part(path, idx):
+    def on_part(path, idx, started):
+        now = time.time()
+        offsets = [round(m - started, 1) for m in job["marks"] if started - 2 <= m <= now + 2]
+        if job.get("marks_only") and not offsets:
+            Path(path).unlink(missing_ok=True)        # v této části nic neoznačeno, nezpracovává se
+            job["log"].append(f"Část {idx}: bez značek, přeskočeno.")
+            return
         part = add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
-                       local_id=f"live-{sess}-{idx:03d}", stream_url=url)
+                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, marks=offsets, marks_only=bool(job.get("marks_only")))
         job["parts"] = idx
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 

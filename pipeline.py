@@ -151,7 +151,10 @@ def process_video(url, cfg, log=print, progress=None):
 
     log("Claude vybírá nejlepší momenty...")
     prog(55, "Vybírám nejlepší momenty" if cfg.get("selection_mode") in ("local", "gemini") else "Claude vybírá nejlepší momenty")
-    if cfg.get("selection_mode") == "gemini":
+    marks = [float(m) for m in cfg.get("manual_marks") or []]
+    if cfg.get("marks_only"):
+        clips = []                       # jen ruční značky, automatický výběr se přeskočí
+    elif cfg.get("selection_mode") == "gemini":
         from localselect import select_local
         try:
             from geminiselect import select_gemini
@@ -164,6 +167,20 @@ def process_video(url, cfg, log=print, progress=None):
         clips = select_local(transcript, cfg)
     else:
         clips = select_moments(transcript, cfg)
+    if marks:                            # ruční značky mají přednost před automatickým výběrem
+        from selector import finalize
+        dur = transcript.get("duration") or 0
+        words = all_words(transcript)
+        manual = []
+        for m in marks:
+            st, en = max(0.0, m - 40), min(dur or m + 10, m + 10)
+            near = " ".join(w["w"] for w in words if m - 14 <= w["start"] <= m)
+            title = (" ".join(near.split()[:8]).strip(" ,.-") or f"Moment {int(m // 60)}:{int(m % 60):02d}")
+            manual.append({"start": st, "end": en, "title": title[:60], "hook": title[:90], "score": 100,
+                           "reason": "Ruční značka", "manual": True})
+        cfg2 = dict(cfg, min_score=0, clips_per_video=len(marks) + cfg["clips_per_video"],
+                    min_clip_seconds=min(cfg["min_clip_seconds"], 12))
+        clips = finalize(manual + list(clips), transcript, cfg2)
     if not clips:
         log("Nenalezeny žádné vhodné momenty.")
         prog(100, "Hotovo (žádné vhodné momenty)")

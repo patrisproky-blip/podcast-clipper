@@ -89,7 +89,7 @@ def record(url, out_dir, session, chunk_s, on_part, should_stop, on_status, log=
             time.sleep(1)
         length = time.time() - started
         if path.exists() and length >= MIN_PART_S and path.stat().st_size > 50_000:
-            on_part(path, idx)
+            on_part(path, idx, started)
         else:
             path.unlink(missing_ok=True)
             if not should_stop() and length < MIN_PART_S:

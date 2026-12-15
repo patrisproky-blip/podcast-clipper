@@ -445,6 +445,9 @@ function renderQueue(){
       ${j.status==="done"?`<div class="meta" style="margin-top:8px">Vytvořeno klipů: ${j.clips}</div>`:""}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
       ${j.log.length?`<details><summary>Podrobnosti</summary><pre>${esc(j.log.join("\n"))}</pre></details>`:""}
+      ${j.kind==="live"&&j.status==="running"?`<div class="actions"><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label></div>
+        <div class="hint">Když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
       <div class="actions">
         ${j.status==="error"?`<button class="small" onclick="retry('${j.id}')">Zkusit znovu</button>`:""}
         ${j.status!=="running"?`<button class="small danger" onclick="delJob('${j.id}')">Odebrat</button>`:`<button class="small danger" onclick="stopJob('${j.id}')">Zastavit</button>`}
@@ -539,6 +542,8 @@ function tonRender(){
     return `<div class="part" id="tonv_${vi}">${head}${v.rounds.map((rnd,ri)=>`<div style="display:flex;gap:12px;margin-bottom:14px">${side(rnd,ri,"a")}${side(rnd,ri,"b")}</div>`).join("")}</div>`;
   }).join("");
 }
+async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"POST"); toast(`Moment označen (${r.count})`); }catch(e){ alert(e.message); } }
+async function marksOnly(id,v){ try{ await api(`/api/jobs/${id}/marks-only`,"POST",{value:v}); }catch(e){ alert(e.message); } }
 async function stopJob(id){ const lj=(state.jobs||[]).find(j=>j.id===id); if(!confirm(lj&&lj.kind==="live"?"Ukončit nahrávání streamu? Už nahrané části se dozpracují.":"Zastavit zpracování? Rozdělaná práce se zahodí.")) return; try{ await api(`/api/jobs/${id}/stop`,"POST"); queueSig=""; refresh(); }catch(e){ alert(e.message); } }
 function tonFormat(){
   const fm=$("ton_format").value, long=fm!=="short", r=$("ton_rounds");
