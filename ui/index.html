@@ -153,6 +153,10 @@ a:hover{text-decoration:underline}
     <input id="url" type="text" placeholder="Odkaz na YouTube, Twitch nebo Kick (i běžící stream)" autocomplete="off" aria-label="Odkaz na YouTube video">
     <button class="primary" onclick="addJob()">Vytvořit klipy</button>
   </div>
+  <details class="rangebox"><summary>Jen určitý úsek (od–do)</summary>
+    <div class="addrow" style="margin-top:8px"><input id="t_from" type="text" placeholder="Od (např. 1:23:10)" autocomplete="off"><input id="t_to" type="text" placeholder="Do (např. 1:24:05)" autocomplete="off"></div>
+    <div class="hint">Vyplníš-li čas, vytvoří se jen jeden klip z tohoto úseku (až 15 minut), a stáhne se jen on, takže je to rychlé i u dlouhého záznamu. Prázdné pole = aplikace vybere momenty sama.</div>
+  </details>
   <div class="hint">Zpracování dlouhého dílu trvá od několika minut po desítky minut, podle výkonu počítače.</div>
 
   <div class="stage"><h2 id="stagetitle">Hotové klipy</h2></div>
@@ -371,7 +375,7 @@ function showTab(t){
 
 async function addJob(){
   const url=$("url").value.trim(); if(!url) return;
-  try{ await api("/api/jobs","POST",{url}); $("url").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
+  try{ await api("/api/jobs","POST",{url,from:$("t_from").value.trim(),to:$("t_to").value.trim()}); $("url").value=""; $("t_from").value=""; $("t_to").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
   catch(e){ toast(e.message); }
 }
 $("url").addEventListener("keydown",e=>{ if(e.key==="Enter") addJob(); });
@@ -428,12 +432,15 @@ function renderQueue(){
   jobs.filter(j=>j.status==="waiting" && j.phase!=="review" && !promptCache[j.id]).forEach(async j=>{
     try{ promptCache[j.id]=(await api(`/api/jobs/${j.id}/prompts`)).parts; queueSig=""; renderQueue(); }catch(e){}
   });
-  const sig=JSON.stringify([jobs, jobs.map(j=>!!promptCache[j.id])]);
+  const fmtRec=t=>`${Math.floor(t/3600)}:${String(Math.floor(t%3600/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`;
+  jobs.forEach(j=>{ const e=$("rec_"+j.id); if(e&&j.rec_s!=null) e.textContent=fmtRec(j.rec_s); });
+  const sig=JSON.stringify([jobs.map(j=>({...j,rec_s:null})), jobs.map(j=>!!promptCache[j.id])]);
   if(sig===queueSig) return;
   const el=document.activeElement;
   if(el && (el.tagName==="TEXTAREA"||el.tagName==="INPUT") && $("tab-queue").contains(el)) return; // nepřepisovat, když uživatel píše
   if(Array.from($("tab-queue").querySelectorAll("video")).some(v=>!v.paused)) return;            // ani při přehrávání ukázky
   queueSig=sig;
+  const kept={}; $("tab-queue").querySelectorAll("input[id^=rf_],input[id^=rt_]").forEach(i=>{ kept[i.id]=i.value; });
   $("tab-queue").innerHTML = jobs.length ? jobs.map(j=>`
     <div class="card job">
       <div class="jobtop">
@@ -447,12 +454,15 @@ function renderQueue(){
       ${j.log.length?`<details><summary>Podrobnosti</summary><pre>${esc(j.log.join("\n"))}</pre></details>`:""}
       ${j.kind==="live"&&j.status==="running"?`<div class="actions"><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label></div>
-        <div class="hint">Když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
+        <div class="actions" style="margin-top:8px"><input id="rf_${j.id}" type="text" placeholder="Od (např. 12:30)" style="width:130px"><input id="rt_${j.id}" type="text" placeholder="Do (např. 13:10)" style="width:130px"><button class="small" onclick="addRange('${j.id}')">Vytvořit klip z úseku</button></div>
+        <div class="hint">Nahráváno: <b id="rec_${j.id}">${j.rec_s!=null?fmtRec(j.rec_s):"0:00:00"}</b>. Čas zadávej od začátku nahrávání. Klip se vytvoří, jakmile se dokončí příslušná část nahrávky.</div>
+        <div class="hint">Nebo když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
       <div class="actions">
         ${j.status==="error"?`<button class="small" onclick="retry('${j.id}')">Zkusit znovu</button>`:""}
         ${j.status!=="running"?`<button class="small danger" onclick="delJob('${j.id}')">Odebrat</button>`:`<button class="small danger" onclick="stopJob('${j.id}')">Zastavit</button>`}
       </div>
     </div>`).join("") : `<div class="empty">Zatím žádné úlohy. Vlož odkaz na video nahoře.</div>`;
+  Object.entries(kept).forEach(([id,v])=>{ const e=$(id); if(e) e.value=v; });
 }
 document.addEventListener("input",e=>{
   const t=e.target;
@@ -543,6 +553,7 @@ function tonRender(){
   }).join("");
 }
 async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"POST"); toast(`Moment označen (${r.count})`); }catch(e){ alert(e.message); } }
+async function addRange(id){ try{ const r=await api(`/api/jobs/${id}/range`,"POST",{from:$("rf_"+id).value,to:$("rt_"+id).value}); $("rf_"+id).value=""; $("rt_"+id).value=""; toast("Úsek zapsán"); }catch(e){ alert(e.message); } }
 async function marksOnly(id,v){ try{ await api(`/api/jobs/${id}/marks-only`,"POST",{value:v}); }catch(e){ alert(e.message); } }
 async function stopJob(id){ const lj=(state.jobs||[]).find(j=>j.id===id); if(!confirm(lj&&lj.kind==="live"?"Ukončit nahrávání streamu? Už nahrané části se dozpracují.":"Zastavit zpracování? Rozdělaná práce se zahodí.")) return; try{ await api(`/api/jobs/${id}/stop`,"POST"); queueSig=""; refresh(); }catch(e){ alert(e.message); } }
 function tonFormat(){

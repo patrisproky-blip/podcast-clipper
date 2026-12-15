@@ -63,7 +63,7 @@ def list_channel_videos(channel_url, limit=10):
     return videos[:limit]
 
 
-def download_video(url, work_dir, max_height=1080, on_progress=None):
+def download_video(url, work_dir, max_height=1080, on_progress=None, section=None):
     """Stáhne video do work_dir jako mp4. Vrátí {id, title, duration, path, url}."""
     import yt_dlp
 
@@ -71,6 +71,8 @@ def download_video(url, work_dir, max_height=1080, on_progress=None):
     work.mkdir(parents=True, exist_ok=True)
     if not str(url).startswith(("http://", "https://")) and Path(url).is_file():
         return {"id": None, "title": Path(url).stem, "duration": None, "path": str(url), "url": ""}     # lokální soubor (část živého streamu)
+
+    tag = f"-s{int(section[0])}-{int(section[1])}" if section else ""
 
     def hook(d):
         if on_progress and d.get("status") == "downloading":
@@ -82,17 +84,20 @@ def download_video(url, work_dir, max_height=1080, on_progress=None):
         "format": f"bv*[height<={max_height}]+ba/b[height<={max_height}]/b",
         "merge_output_format": "mp4",
         "format_sort": ["res", "vcodec:h264", "acodec:aac"],  # při stejném rozlišení raději h264 (rychlejší a spolehlivé čtení)
-        "outtmpl": str(work / "%(id)s.%(ext)s"),
+        "outtmpl": str(work / f"%(id)s{tag}.%(ext)s"),
         "noplaylist": True,
         "progress_hooks": [hook],
     }
+    if section:        # stáhne jen požadovaný úsek (rychlé i u několikahodinového záznamu)
+        opts["download_ranges"] = yt_dlp.utils.download_range_func([], [(float(section[0]), float(section[1]))])
+        opts["force_keyframes_at_cuts"] = True
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=True)
     except yt_dlp.utils.DownloadError as e:
         raise DownloadFailed(_friendly(e)) from e
 
-    vid = info["id"]
+    vid = info["id"] + tag
     path = work / f"{vid}.mp4"
     if not path.exists():
         matches = [m for m in work.glob(f"{vid}.*") if m.suffix in (".mp4", ".mkv", ".webm")]
@@ -102,7 +107,7 @@ def download_video(url, work_dir, max_height=1080, on_progress=None):
     return {
         "id": vid,
         "title": info.get("title") or vid,
-        "duration": info.get("duration"),
+        "duration": (section[1] - section[0]) if section else info.get("duration"),
         "path": str(path),
         "url": info.get("webpage_url") or url,
     }

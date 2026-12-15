@@ -209,8 +209,10 @@ def worker():
 
         try:
             cfg = build_cfg()
+            if job.get("section"):
+                cfg["download_section"] = tuple(job["section"])
             if job.get("live"):
-                cfg["manual_marks"] = job.get("marks") or []
+                cfg["manual_marks"] = (job.get("marks") or []) + (job.get("ranges") or [])
                 cfg["marks_only"] = bool(job.get("marks_only"))
             if job.get("live") or job.get("stream"):
                 if job.get("live"):
@@ -450,6 +452,23 @@ def api_mark(jid):
     return jsonify(ok=True, count=len(j["marks"]))
 
 
+@app.post("/api/jobs/<jid>/range")
+def api_range(jid):
+    """Klip z nahrávaného streamu od–do (čas od začátku nahrávání)."""
+    j = jobs.get(jid)
+    if not j or j.get("kind") != "live" or j["status"] != "running" or not j.get("t0"):
+        return jsonify(error="Nahrávání neběží."), 400
+    body = request.json or {}
+    a, b = parse_time(body.get("from")), parse_time(body.get("to"))
+    elapsed = time.time() - j["t0"]
+    if a is None or b is None or b - a < 3 or b - a > 900:
+        return jsonify(error="Zadej čas od a do (třeba 12:30 a 13:10), úsek 3 sekundy až 15 minut."), 400
+    if a >= elapsed:
+        return jsonify(error=f"Tenhle čas ještě nebyl nahraný (nahráno je {int(elapsed // 60)}:{int(elapsed % 60):02d})."), 400
+    j["ranges"].append((j["t0"] + a, j["t0"] + b))
+    return jsonify(ok=True, count=len(j["ranges"]))
+
+
 @app.post("/api/jobs/<jid>/marks-only")
 def api_marks_only(jid):
     j = jobs.get(jid)
@@ -532,8 +551,10 @@ def _public_job(j):
     d = {k: v for k, v in j.items() if k not in _HIDDEN_JOB_KEYS}
     d["log"] = j["log"][-12:]
     d["parts"] = len(j.get("prompts") or [])
-    d["mark_count"] = len(j.get("marks") or [])
-    d["marks"] = None
+    d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or [])
+    d["marks"] = d["ranges"] = None
+    if j.get("kind") == "live" and j.get("t0"):
+        d["rec_s"] = int(time.time() - j["t0"])
     return d
 
 
@@ -560,6 +581,23 @@ def api_state():
     })
 
 
+def parse_time(v):
+    """„1:23:10“, „83:10“, „75“ -> sekundy; None při chybě."""
+    v = str(v or "").strip()
+    if not v:
+        return None
+    try:
+        parts = [float(x) for x in v.split(":")]
+    except ValueError:
+        return None
+    if not 1 <= len(parts) <= 3 or any(x < 0 for x in parts):
+        return None
+    out = 0.0
+    for x in parts:
+        out = out * 60 + x
+    return out
+
+
 LIVE_RE = re.compile(r"^https?://([\w-]+\.)?(twitch\.tv|kick\.com)/", re.I)
 
 
@@ -569,26 +607,32 @@ def start_live(url):
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live")
-    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], marks_only=False)
+    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None)
     chunk_s = max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
     live_dir = DATA / "live"
 
     def on_part(path, idx, started):
         now = time.time()
         offsets = [round(m - started, 1) for m in job["marks"] if started - 2 <= m <= now + 2]
-        if job.get("marks_only") and not offsets:
+        ranges = []
+        for ws, we in job["ranges"]:
+            lo, hi = max(ws, started), min(we, now)
+            if hi - lo >= 3:
+                ranges.append([round(lo - started, 1), round(hi - started, 1)])
+        if job.get("marks_only") and not offsets and not ranges:
             Path(path).unlink(missing_ok=True)        # v této části nic neoznačeno, nezpracovává se
             job["log"].append(f"Část {idx}: bez značek, přeskočeno.")
             return
         part = add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
-                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, marks=offsets, marks_only=bool(job.get("marks_only")))
+                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, marks=offsets, ranges=ranges, marks_only=bool(job.get("marks_only")))
         job["parts"] = idx
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 
     def run():
         try:
             live.record(url, live_dir, sess, chunk_s, on_part, lambda: bool(job.get("cancel")),
-                        lambda t, p=None: job.update(stage=t, **({'pct': p} if p is not None else {})), log=lambda m: job["log"].append(str(m)))
+                        lambda t, p=None: (job.update(t0=job["t0"] or time.time()) if t.startswith("Nahrávám") else None,
+                                           job.update(stage=t, **({'pct': p} if p is not None else {}))), log=lambda m: job["log"].append(str(m)))
             job.update(status="done", pct=100, stage=f"Stream skončil, nahráno částí: {job.get('parts', 0)}")
         except Exception as e:  # noqa: BLE001
             job.update(status="error", stage="Chyba", error=str(e)[:400] or type(e).__name__)
@@ -600,21 +644,33 @@ def start_live(url):
 
 @app.post("/api/jobs")
 def api_add_job():
-    url = (request.json or {}).get("url", "").strip()
+    body = request.json or {}
+    url = body.get("url", "").strip()
     if not (YT_RE.match(url) or LIVE_RE.match(url)):
         return jsonify(error="Zadej platný odkaz na YouTube, Twitch nebo Kick."), 400
+    section = None
+    if body.get("from") or body.get("to"):
+        a, b = parse_time(body.get("from")), parse_time(body.get("to"))
+        if a is None or b is None or b - a < 3:
+            return jsonify(error="Zadej čas od a do (třeba 1:23:10 a 1:24:05), úsek musí mít aspoň 3 sekundy."), 400
+        if b - a > 900:
+            return jsonify(error="Úsek může mít nejvýš 15 minut."), 400
+        section = [a, b]
     if re.search(r"youtube\.com/(@|channel/|c/|user/)", url) and "watch?v=" not in url and "/live" not in url:
         return jsonify(error="Tohle je odkaz na kanál. Přidej ho v záložce Kanály."), 400
     vod = bool(LIVE_RE.match(url) and re.search(r"/videos?/|/clips?/", url))      # záznam streamu na Twitchi/Kicku
     if not vod and (LIVE_RE.match(url) or "/live" in url or "watch?v=" in url):
         import live
         pr = live.probe(url)
+        if pr["live"] and section:
+            return jsonify(error="Stream právě běží. Úsek zadej přímo u nahrávání v záložce Fronta."), 400
         if pr["live"]:
             return jsonify(_public_job(start_live(url)))
         vod = pr.get("was_live", False)         # YouTube: skončený stream
     if LIVE_RE.match(url) and not vod:
         return jsonify(error="Stream právě neběží. Zadej odkaz, až bude živě, nebo odkaz na záznam."), 400
-    return jsonify(_public_job(add_job(url, **({"stream": True} if vod else {}))))
+    extra = {**({"stream": True} if vod else {}), **({"section": section} if section else {})}
+    return jsonify(_public_job(add_job(url, **extra)))
 
 
 @app.delete("/api/jobs/<jid>")

@@ -40,6 +40,7 @@ def prepare_video(url, cfg, log=print, progress=None):
     info = download_video(
         url, work, cfg["video_max_height"],
         on_progress=lambda f: prog(3 + int(12 * f), f"Stahuji video: {int(f * 100)} %"),
+        section=cfg.get("download_section"),
     )
     if not info.get("id"):            # část živého streamu: lokální soubor
         info["id"] = "live-" + slugify(Path(info["path"]).stem, 40)
@@ -151,7 +152,12 @@ def process_video(url, cfg, log=print, progress=None):
 
     log("Claude vybírá nejlepší momenty...")
     prog(55, "Vybírám nejlepší momenty" if cfg.get("selection_mode") in ("local", "gemini") else "Claude vybírá nejlepší momenty")
-    marks = [float(m) for m in cfg.get("manual_marks") or []]
+    raw_marks = list(cfg.get("manual_marks") or [])
+    if cfg.get("download_section"):                  # ruční úsek: stažený soubor je právě ten úsek
+        raw_marks = [[0.0, float(info.get("duration") or 0) or (transcript.get("duration") or 0)]]
+        cfg = dict(cfg, marks_only=True)
+    marks = [float(m) for m in raw_marks if not isinstance(m, (list, tuple))]
+    ranges = [(float(m[0]), float(m[1])) for m in raw_marks if isinstance(m, (list, tuple)) and len(m) == 2 and m[1] > m[0]]
     if cfg.get("marks_only"):
         clips = []                       # jen ruční značky, automatický výběr se přeskočí
     elif cfg.get("selection_mode") == "gemini":
@@ -181,6 +187,19 @@ def process_video(url, cfg, log=print, progress=None):
         cfg2 = dict(cfg, min_score=0, clips_per_video=len(marks) + cfg["clips_per_video"],
                     min_clip_seconds=min(cfg["min_clip_seconds"], 12))
         clips = finalize(manual + list(clips), transcript, cfg2)
+    if ranges:                           # ruční úseky se použijí přesně tak, jak jsou zadané
+        dur = transcript.get("duration") or max(r[1] for r in ranges)
+        words = all_words(transcript)
+        for a, b in ranges:
+            a, b = max(0.0, a), min(dur, b)
+            if b - a < 3:
+                continue
+            clips = [c for c in clips if min(c["end"], b) - max(c["start"], a) < 0.3 * (c["end"] - c["start"])]
+            near = " ".join(w["w"] for w in words if a <= w["start"] <= b)
+            title = " ".join(near.split()[:8]).strip(" ,.-") or f"Úsek {int(a // 60)}:{int(a % 60):02d}"
+            clips.append({"start": round(a, 2), "end": round(b, 2), "title": title[:60], "hook": title[:90],
+                          "score": 100, "reason": "Ruční úsek", "manual": True})
+        clips.sort(key=lambda c: c["start"])
     if not clips:
         log("Nenalezeny žádné vhodné momenty.")
         prog(100, "Hotovo (žádné vhodné momenty)")
