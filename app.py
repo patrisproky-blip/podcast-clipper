@@ -209,6 +209,8 @@ def worker():
 
         try:
             cfg = build_cfg()
+            if job.get("layout") in ("speaker", "split", "stream"):
+                cfg["layout_mode"] = job["layout"]         # rozložení zvolené u tohoto videa má přednost před nastavením
             if job.get("section"):
                 cfg["download_section"] = tuple(job["section"])
             if job.get("live"):
@@ -626,12 +628,12 @@ def parse_time(v):
 LIVE_RE = re.compile(r"^https?://([\w-]+\.)?(twitch\.tv|kick\.com)/", re.I)
 
 
-def start_live(url):
+def start_live(url, layout=None):
     """Spustí nahrávání živého streamu po částech; hotové části se samy zařadí ke zpracování."""
     import live
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
-    job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live")
+    job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live", layout=layout)
     job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
                clock0=(info.get("start_ts") if isinstance(info.get("start_ts"), (int, float)) and 0 < time.time() - info["start_ts"] < 86400 * 2 else None))
     job["clock_mode"] = "auto" if job["clock0"] else "recording"
@@ -651,7 +653,7 @@ def start_live(url):
             job["log"].append(f"Část {idx}: bez značek, přeskočeno.")
             return
         part = add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
-                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, marks=offsets, ranges=ranges, marks_only=bool(job.get("marks_only")))
+                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, layout=job.get("layout"), marks=offsets, ranges=ranges, marks_only=bool(job.get("marks_only")))
         job["parts"] = idx
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 
@@ -675,6 +677,7 @@ def api_add_job():
     url = body.get("url", "").strip()
     if not (YT_RE.match(url) or LIVE_RE.match(url)):
         return jsonify(error="Zadej platný odkaz na YouTube, Twitch nebo Kick."), 400
+    layout = body.get("layout") if body.get("layout") in ("speaker", "split", "stream") else None
     section = None
     if body.get("from") or body.get("to"):
         a, b = parse_time(body.get("from")), parse_time(body.get("to"))
@@ -692,11 +695,11 @@ def api_add_job():
         if pr["live"] and section:
             return jsonify(error="Stream právě běží. Úsek zadej přímo u nahrávání v záložce Fronta."), 400
         if pr["live"]:
-            return jsonify(_public_job(start_live(url)))
+            return jsonify(_public_job(start_live(url, layout)))
         vod = pr.get("was_live", False)         # YouTube: skončený stream
     if LIVE_RE.match(url) and not vod:
         return jsonify(error="Stream právě neběží. Zadej odkaz, až bude živě, nebo odkaz na záznam."), 400
-    extra = {**({"stream": True} if vod else {}), **({"section": section} if section else {})}
+    extra = {**({"layout": layout} if layout else {}), **({"stream": True} if vod else {}), **({"section": section} if section else {})}
     return jsonify(_public_job(add_job(url, **extra)))
 
 

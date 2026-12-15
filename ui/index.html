@@ -153,6 +153,8 @@ a:hover{text-decoration:underline}
     <input id="url" type="text" placeholder="Odkaz na YouTube, Twitch nebo Kick (i běžící stream)" autocomplete="off" aria-label="Odkaz na YouTube video">
     <button class="primary" onclick="addJob()">Vytvořit klipy</button>
   </div>
+  <div class="addrow" style="margin-top:8px"><label for="t_layout" style="white-space:nowrap">Rozložení klipů</label>
+    <select id="t_layout"><option value="">Podle nastavení</option><option value="speaker">Jeden záběr (podcast, povídání)</option><option value="stream">Stream: hra nebo automat nahoře, kamera streamera dole</option><option value="split">Dva lidé pod sebou</option></select></div>
   <details class="rangebox"><summary>Jen určitý úsek (od–do)</summary>
     <div class="addrow" style="margin-top:8px"><input id="t_from" type="text" placeholder="Od (např. 1:23:10)" autocomplete="off"><input id="t_to" type="text" placeholder="Do (např. 1:24:05)" autocomplete="off"></div>
     <div class="hint">Vyplníš-li čas, vytvoří se jen jeden klip z tohoto úseku (až 15 minut), a stáhne se jen on, takže je to rychlé i u dlouhého záznamu. Prázdné pole = aplikace vybere momenty sama.</div>
@@ -375,7 +377,7 @@ function showTab(t){
 
 async function addJob(){
   const url=$("url").value.trim(); if(!url) return;
-  try{ await api("/api/jobs","POST",{url,from:$("t_from").value.trim(),to:$("t_to").value.trim()}); $("url").value=""; $("t_from").value=""; $("t_to").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
+  try{ await api("/api/jobs","POST",{url,from:$("t_from").value.trim(),to:$("t_to").value.trim(),layout:$("t_layout").value}); $("url").value=""; $("t_from").value=""; $("t_to").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
   catch(e){ toast(e.message); }
 }
 $("url").addEventListener("keydown",e=>{ if(e.key==="Enter") addJob(); });
