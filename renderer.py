@@ -48,7 +48,7 @@ def video_encoder_args(mode):
     """mode: auto|cpu|gpu. GPU (AMF) jen když zkouška projde, jinak vždy CPU x264."""
     if mode in ("auto", "gpu") and gpu_encoder_ok():
         return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", "20", "-qp_p", "22", "-pix_fmt", "yuv420p"]
-    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p"]
+    return ["-c:v", "libx264", "-preset", "faster", "-crf", "18", "-pix_fmt", "yuv420p"]
 
 
 def cut_segment(src, start, end, dst):
@@ -245,15 +245,24 @@ def _crop(frame, cx, cw):
     return frame[:, x:x + cw]
 
 
+def _resize_sharp(img, w, h):
+    """Zvětšení/zmenšení s jemným doostřením (výřez z 16:9 se zvětšuje a bez doostření je měkký)."""
+    up = w / max(1, img.shape[1])
+    out = cv2.resize(img, (w, h), interpolation=cv2.INTER_LANCZOS4 if up > 1 else cv2.INTER_AREA)
+    if up > 1.15:
+        out = cv2.addWeighted(out, 1.35, cv2.GaussianBlur(out, (0, 0), 1.0), -0.35, 0)
+    return out
+
+
 def _compose(frame, layout, centers):
     H, W = frame.shape[:2]
     if layout == "single":
         cw = min(W, int(H * 9 / 16))
-        return cv2.resize(_crop(frame, centers[0], cw), (OUT_W, OUT_H), interpolation=cv2.INTER_CUBIC)
+        return _resize_sharp(_crop(frame, centers[0], cw), OUT_W, OUT_H)
     cw = min(W, int(H * 9 / 8))
     half = OUT_H // 2
-    top = cv2.resize(_crop(frame, centers[0], cw), (OUT_W, half), interpolation=cv2.INTER_CUBIC)
-    bot = cv2.resize(_crop(frame, centers[1], cw), (OUT_W, half), interpolation=cv2.INTER_CUBIC)
+    top = _resize_sharp(_crop(frame, centers[0], cw), OUT_W, half)
+    bot = _resize_sharp(_crop(frame, centers[1], cw), OUT_W, half)
     return np.vstack([top, bot])
 
 
@@ -529,7 +538,7 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
         states = build_caption_states(words, clip["start"], clip["end"], cfg["subtitles"])
         starts = [s[0] for s in states]
         hook_img = None
-        if cfg["subtitles"].get("hook_overlay", True) and str(clip.get("hook") or "").strip():
+        if cfg["subtitles"].get("hook_overlay", False) and str(clip.get("hook") or "").strip():
             try:
                 hook_img = render_hook(clip["hook"])
             except Exception:  # noqa: BLE001

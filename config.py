@@ -35,7 +35,7 @@ DEFAULTS = {
         "highlight_color": "FFD400",  # RGB hex aktuálně vyslovovaného slova
         "emphasis": True,             # klíčové slovo (číslo, dlouhé slovo) v každé skupině titulků dostane vlastní barvu
         "emphasis_color": "5CE1FF",
-        "hook_overlay": True,         # prvních pár vteřin klipu ukáže úvodní větu nahoře
+        "hook_overlay": False,        # úvodní nadpis nahoře v prvních vteřinách klipu (ve výchozím stavu vypnuto)
     },
 }
 
