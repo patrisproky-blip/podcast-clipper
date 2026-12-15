@@ -463,7 +463,7 @@ function renderQueue(){
         <div class="hint">Nebo když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
       <div class="actions">
         ${j.status==="error"?`<button class="small" onclick="retry('${j.id}')">Zkusit znovu</button>`:""}
-        ${j.status!=="running"?`<button class="small danger" onclick="delJob('${j.id}')">Odebrat</button>`:`<button class="small danger" onclick="stopJob('${j.id}')">Zastavit</button>`}
+        ${j.status!=="running"?`<button class="small danger" onclick="delJob('${j.id}')">Odebrat</button>`:(j.stopping?`<button class="small danger" onclick="killJob('${j.id}')">Ukončit hned</button>`:`<button class="small danger" onclick="stopJob('${j.id}')">Zastavit</button>`)}
       </div>
     </div>`).join("") : `<div class="empty">Zatím žádné úlohy. Vlož odkaz na video nahoře.</div>`;
   Object.entries(kept).forEach(([id,v])=>{ const e=$(id); if(e) e.value=v; });
@@ -560,6 +560,7 @@ async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"PO
 async function addRange(id){ try{ const r=await api(`/api/jobs/${id}/range`,"POST",{from:$("rf_"+id).value,to:$("rt_"+id).value}); $("rf_"+id).value=""; $("rt_"+id).value=""; toast("Úsek zapsán"); }catch(e){ alert(e.message); } }
 async function syncClock(id){ try{ await api(`/api/jobs/${id}/sync`,"POST",{value:$("sy_"+id).value}); $("sy_"+id).value=""; toast("Čas synchronizován"); refresh(); }catch(e){ alert(e.message); } }
 async function marksOnly(id,v){ try{ await api(`/api/jobs/${id}/marks-only`,"POST",{value:v}); }catch(e){ alert(e.message); } }
+async function killJob(id){ if(!confirm("Ukončit úlohu hned? Rozdělaná práce se zahodí.")) return; try{ await api(`/api/jobs/${id}/kill`,"POST"); queueSig=""; refresh(); }catch(e){ alert(e.message); } }
 async function stopJob(id){ const lj=(state.jobs||[]).find(j=>j.id===id); if(!confirm(lj&&lj.kind==="live"?"Ukončit nahrávání streamu? Už nahrané části se dozpracují.":"Zastavit zpracování? Rozdělaná práce se zahodí.")) return; try{ await api(`/api/jobs/${id}/stop`,"POST"); queueSig=""; refresh(); }catch(e){ alert(e.message); } }
 function tonFormat(){
   const fm=$("ton_format").value, long=fm!=="short", r=$("ton_rounds");

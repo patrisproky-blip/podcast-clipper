@@ -444,6 +444,30 @@ def api_update_status():
     return jsonify(update_state)
 
 
+@app.post("/api/jobs/<jid>/kill")
+def api_kill_job(jid):
+    """Okamžitě ukončí úlohu, která se jen „zastavuje“: zruší ji, zabije rozdělaná kódování a odebere ji ze seznamu."""
+    job = jobs.get(jid)
+    if not job:
+        abort(404)
+    job["cancel"] = True
+    if job["status"] == "running":
+        try:
+            import psutil
+            for ch in psutil.Process().children(recursive=True):
+                if "ffmpeg" in (ch.name() or "").lower():
+                    ch.kill()
+        except Exception:  # noqa: BLE001
+            pass
+    job["status"] = "cancelled"
+    with jobs_lock:
+        jobs.pop(jid, None)
+        if jid in job_order:
+            job_order.remove(jid)
+        _persist_jobs()
+    return jsonify(ok=True)
+
+
 @app.post("/api/jobs/<jid>/mark")
 def api_mark(jid):
     """Označí „tohle byl dobrý moment“: klip kolem něj se vytvoří z právě nahrávané části."""
@@ -574,6 +598,7 @@ def _public_job(j):
     d = {k: v for k, v in j.items() if k not in _HIDDEN_JOB_KEYS}
     d["log"] = j["log"][-12:]
     d["parts"] = len(j.get("prompts") or [])
+    d["stopping"] = bool(j.get("cancel")) and j["status"] == "running"
     d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or [])
     d["marks"] = d["ranges"] = None
     if j.get("kind") == "live" and j.get("t0"):
