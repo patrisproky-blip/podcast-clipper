@@ -440,7 +440,7 @@ function renderQueue(){
   if(el && (el.tagName==="TEXTAREA"||el.tagName==="INPUT") && $("tab-queue").contains(el)) return; // nepřepisovat, když uživatel píše
   if(Array.from($("tab-queue").querySelectorAll("video")).some(v=>!v.paused)) return;            // ani při přehrávání ukázky
   queueSig=sig;
-  const kept={}; $("tab-queue").querySelectorAll("input[id^=rf_],input[id^=rt_]").forEach(i=>{ kept[i.id]=i.value; });
+  const kept={}; $("tab-queue").querySelectorAll("input[id^=rf_],input[id^=rt_],input[id^=sy_]").forEach(i=>{ kept[i.id]=i.value; });
   $("tab-queue").innerHTML = jobs.length ? jobs.map(j=>`
     <div class="card job">
       <div class="jobtop">
@@ -455,7 +455,9 @@ function renderQueue(){
       ${j.kind==="live"&&j.status==="running"?`<div class="actions"><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label></div>
         <div class="actions" style="margin-top:8px"><input id="rf_${j.id}" type="text" placeholder="Od (např. 12:30)" style="width:130px"><input id="rt_${j.id}" type="text" placeholder="Do (např. 13:10)" style="width:130px"><button class="small" onclick="addRange('${j.id}')">Vytvořit klip z úseku</button></div>
-        <div class="hint">Nahráváno: <b id="rec_${j.id}">${j.rec_s!=null?fmtRec(j.rec_s):"0:00:00"}</b>. Čas zadávej od začátku nahrávání. Klip se vytvoří, jakmile se dokončí příslušná část nahrávky.</div>
+        <div class="hint">${j.clock_mode==="recording"?"Nahráváno":"Čas na stránce streamu"}: <b id="rec_${j.id}">${j.rec_s!=null?fmtRec(j.rec_s):"0:00:00"}</b>${j.clock_mode==="auto"?" (zjištěno automaticky)":j.clock_mode==="manual"?" (synchronizováno)":" (od začátku nahrávání, stránka čas nezveřejňuje)"}. Nahrávání začalo v čase ${fmtRec(j.rec_start_s||0)}. Klip se vytvoří, jakmile se dokončí příslušná část nahrávky.</div>
+        <div class="actions" style="margin-top:8px"><input id="sy_${j.id}" type="text" placeholder="Čas v přehrávači teď (např. 1:12:05)" style="width:230px"><button class="small" onclick="syncClock('${j.id}')">Synchronizovat s přehrávačem</button></div>
+        <div class="hint">Když čas nesedí, podívej se do přehrávače na stránce streamu, napiš, co ukazuje, a klikni. Od té chvíle platí časy jako na stránce.</div>
         <div class="hint">Nebo když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
       <div class="actions">
         ${j.status==="error"?`<button class="small" onclick="retry('${j.id}')">Zkusit znovu</button>`:""}
@@ -554,6 +556,7 @@ function tonRender(){
 }
 async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"POST"); toast(`Moment označen (${r.count})`); }catch(e){ alert(e.message); } }
 async function addRange(id){ try{ const r=await api(`/api/jobs/${id}/range`,"POST",{from:$("rf_"+id).value,to:$("rt_"+id).value}); $("rf_"+id).value=""; $("rt_"+id).value=""; toast("Úsek zapsán"); }catch(e){ alert(e.message); } }
+async function syncClock(id){ try{ await api(`/api/jobs/${id}/sync`,"POST",{value:$("sy_"+id).value}); $("sy_"+id).value=""; toast("Čas synchronizován"); refresh(); }catch(e){ alert(e.message); } }
 async function marksOnly(id,v){ try{ await api(`/api/jobs/${id}/marks-only`,"POST",{value:v}); }catch(e){ alert(e.message); } }
 async function stopJob(id){ const lj=(state.jobs||[]).find(j=>j.id===id); if(!confirm(lj&&lj.kind==="live"?"Ukončit nahrávání streamu? Už nahrané části se dozpracují.":"Zastavit zpracování? Rozdělaná práce se zahodí.")) return; try{ await api(`/api/jobs/${id}/stop`,"POST"); queueSig=""; refresh(); }catch(e){ alert(e.message); } }
 function tonFormat(){

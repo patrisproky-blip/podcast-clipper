@@ -452,21 +452,42 @@ def api_mark(jid):
     return jsonify(ok=True, count=len(j["marks"]))
 
 
+def _hms(t):
+    t = int(max(0, t))
+    return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
+
+
 @app.post("/api/jobs/<jid>/range")
 def api_range(jid):
-    """Klip z nahrávaného streamu od–do (čas od začátku nahrávání)."""
+    """Klip z nahrávaného streamu od–do. Čas je na hodinách stránky (nebo od začátku nahrávání, když nejsou k dispozici)."""
     j = jobs.get(jid)
     if not j or j.get("kind") != "live" or j["status"] != "running" or not j.get("t0"):
         return jsonify(error="Nahrávání neběží."), 400
     body = request.json or {}
     a, b = parse_time(body.get("from")), parse_time(body.get("to"))
-    elapsed = time.time() - j["t0"]
+    base = j.get("clock0") or j["t0"]
     if a is None or b is None or b - a < 3 or b - a > 900:
-        return jsonify(error="Zadej čas od a do (třeba 12:30 a 13:10), úsek 3 sekundy až 15 minut."), 400
-    if a >= elapsed:
-        return jsonify(error=f"Tenhle čas ještě nebyl nahraný (nahráno je {int(elapsed // 60)}:{int(elapsed % 60):02d})."), 400
-    j["ranges"].append((j["t0"] + a, j["t0"] + b))
+        return jsonify(error="Zadej čas od a do (třeba 1:12:30 a 1:13:10), úsek 3 sekundy až 15 minut."), 400
+    if base + a < j["t0"] - 1:
+        return jsonify(error=f"Tohle je před začátkem nahrávání. Nahrávka začíná v čase {_hms(j['t0'] - base)}."), 400
+    if base + a >= time.time():
+        return jsonify(error=f"Tenhle čas ještě nebyl nahraný (teď je {_hms(time.time() - base)})."), 400
+    j["ranges"].append((base + a, base + b))
     return jsonify(ok=True, count=len(j["ranges"]))
+
+
+@app.post("/api/jobs/<jid>/sync")
+def api_sync(jid):
+    """Synchronizace hodin: uživatel zadá, co právě ukazuje přehrávač na stránce streamu."""
+    j = jobs.get(jid)
+    if not j or j.get("kind") != "live" or not j.get("t0"):
+        return jsonify(error="Nahrávání neběží."), 400
+    v = parse_time((request.json or {}).get("value"))
+    if v is None:
+        return jsonify(error="Zadej čas, který právě ukazuje přehrávač (třeba 1:12:05)."), 400
+    j["clock0"] = time.time() - v
+    j["clock_mode"] = "manual"
+    return jsonify(ok=True)
 
 
 @app.post("/api/jobs/<jid>/marks-only")
@@ -554,7 +575,11 @@ def _public_job(j):
     d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or [])
     d["marks"] = d["ranges"] = None
     if j.get("kind") == "live" and j.get("t0"):
-        d["rec_s"] = int(time.time() - j["t0"])
+        base = j.get("clock0") or j["t0"]
+        d["rec_s"] = int(time.time() - base)
+        d["rec_start_s"] = max(0, int(j["t0"] - base))
+        d["clock_mode"] = j.get("clock_mode", "recording")
+        d.pop("clock0", None)
     return d
 
 
@@ -607,7 +632,9 @@ def start_live(url):
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live")
-    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None)
+    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
+               clock0=(info.get("start_ts") if isinstance(info.get("start_ts"), (int, float)) and 0 < time.time() - info["start_ts"] < 86400 * 2 else None))
+    job["clock_mode"] = "auto" if job["clock0"] else "recording"
     chunk_s = max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
     live_dir = DATA / "live"
 
