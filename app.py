@@ -1498,7 +1498,8 @@ def selftest():
     def t_manual():
         import selector
         segs = [{"start": i * 5.0, "end": i * 5.0 + 4.5, "text": f"věta {i}",
-                 "words": [{"w": "věta", "start": i * 5.0, "end": i * 5.0 + 2.0}]} for i in range(200)]
+                 "words": [{"w": f"slovo{i}x{k}" + ("." if k == 7 else ""), "start": i * 5.0 + k * 0.55, "end": i * 5.0 + k * 0.55 + 0.5}
+                           for k in range(8)]} for i in range(200)]
         tr = {"segments": segs, "duration": 1000.0}
         cfg = build_cfg()
         parts = selector.build_prompts(tr, cfg)
