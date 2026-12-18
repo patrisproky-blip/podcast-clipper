@@ -610,6 +610,10 @@ def _public_job(j):
     d["parts"] = len(j.get("prompts") or [])
     d["stopping"] = bool(j.get("cancel")) and j["status"] == "running"
     d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or []) + len(j.get("pending") or [])
+    base = j.get("clock0") or j.get("t0") or 0
+    reqs = [{"from": int(r["ws"] - base), "to": int(r["we"] - base), "done": bool(r.get("done"))} for r in (j.get("pending") or [])]
+    reqs += [{"from": int(a - base), "to": int(b - base), "done": False} for a, b in (j.get("ranges") or [])]
+    d["requests"] = reqs[-30:]
     d["marks"] = d["ranges"] = d["pending"] = d["pieces"] = None
     if j.get("kind") == "live" and j.get("t0"):
         base = j.get("clock0") or j["t0"]
@@ -732,7 +736,7 @@ def embed_url(url, vid=None):
     """Adresa vestavěného přehrávače (YouTube, Twitch, Kick) nebo None."""
     m = re.search(r"(?:youtu\.be/|[?&]v=|/live/|/embed/)([\w-]{11})", url)
     if m or ("youtube.com" in url and vid):
-        return f"https://www.youtube.com/embed/{m.group(1) if m else vid}?autoplay=1&mute=1"
+        return f"https://www.youtube.com/embed/{m.group(1) if m else vid}?autoplay=1&mute=1&enablejsapi=1"
     m = re.match(r"https?://(?:[\w-]+\.)?twitch\.tv/([\w]+)/?(?:$|\?)", url)
     if m and m.group(1).lower() not in ("videos", "directory"):
         return f"https://player.twitch.tv/?channel={m.group(1)}&parent=127.0.0.1&parent=localhost&muted=true&autoplay=true"

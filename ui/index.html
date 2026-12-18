@@ -124,6 +124,9 @@ a:hover{text-decoration:underline}
   .addrow,.row{display:block}.addrow button{width:100%;margin-top:10px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#st_main{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:18px;align-items:start}
+#st_frame{width:100%;aspect-ratio:16/9;border:0;border-radius:14px;background:#000;display:block}
+@media(max-width:980px){#st_main{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -135,6 +138,7 @@ a:hover{text-decoration:underline}
   <button class="tab" data-tab="live" onclick="showTab('live')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" stroke-linejoin="round"/><path d="m10 9.5 5 2.5-5 2.5z" fill="currentColor"/></svg>Klipy ze streamu<span id="cnt_live" class="hint" style="margin-left:5px"></span></button>
   <button class="tab" data-tab="tonout" onclick="showTab('tonout')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" stroke-linejoin="round"/><path d="m10 9.5 5 2.5-5 2.5z" fill="currentColor"/></svg>Videa To nebo to<span id="cnt_tonout" class="hint" style="margin-left:5px"></span></button>
   <button class="tab" data-tab="queue" onclick="showTab('queue')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>Fronta<span id="qbadge" class="badge hide">0</span></button>
+  <button class="tab" data-tab="stream" onclick="showTab('stream')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l5 3-5 3z"/><path d="M8 21h8"/></svg>Sledování streamu<span id="stbadge" class="badge hide">●</span></button>
   <button class="tab" data-tab="ton" onclick="showTab('ton')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9h12l-3-3M19 15H7l3 3"/></svg>To nebo to</button>
   <button class="tab" data-tab="channels" onclick="showTab('channels')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="m9 3.5 3 3.5 3-3.5"/></svg>Kanály</button>
   <button class="tab" data-tab="settings" onclick="showTab('settings')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Nastavení</button>
@@ -169,6 +173,37 @@ a:hover{text-decoration:underline}
   <section id="tab-live" class="hide"></section>
   <section id="tab-tonout" class="hide"></section>
   <section id="tab-queue" class="hide"></section>
+  <section id="tab-stream" class="hide">
+    <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.</div>
+    <div id="st_main" class="hide">
+      <div class="st_player"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+        <div class="hint" id="st_note"></div></div>
+      <div class="st_panel">
+        <div class="card" style="padding:14px">
+          <div style="font-size:13px">Čas na stránce: <b id="st_clock" style="font-size:20px">0:00:00</b> <span id="st_mode" class="hint"></span></div>
+          <div style="font-size:13px;margin-top:4px">Čas přehrávače: <b id="st_ptime">nezjištěn</b></div>
+          <div class="actions" style="margin-top:8px"><button class="small" id="st_sync_btn" onclick="stSyncPlayer()">Synchronizovat podle přehrávače</button></div>
+          <div class="actions" style="margin-top:6px"><input id="st_sync_in" type="text" placeholder="nebo ručně (např. 1:12:05)" style="width:190px"><button class="small" onclick="stSyncManual()">Nastavit</button></div>
+          <div class="actions" style="margin-top:6px"><label class="hint" for="st_delay">Zpoždění přehrávače (s)</label><input id="st_delay" type="number" min="0" max="120" value="0" style="width:80px" onchange="stDelaySave()"></div>
+        </div>
+        <div class="card" style="padding:14px;margin-top:10px">
+          <b>Rychlý klip z toho, co jsi právě viděl</b>
+          <div class="actions" style="margin-top:8px"><button class="small" onclick="stLast(20)">20 s</button><button class="small" onclick="stLast(30)">30 s</button><button class="small" onclick="stLast(45)">45 s</button><button class="small" onclick="stLast(60)">60 s</button><button class="small" onclick="stLast(90)">90 s</button></div>
+          <div class="actions" style="margin-top:12px"><button class="primary" onclick="stMark()">⭐ Označit moment</button></div>
+          <div class="hint">Vytvoří klip z posledních asi 40 s a 10 s po kliknutí.</div>
+        </div>
+        <div class="card" style="padding:14px;margin-top:10px">
+          <b>Přesný úsek</b>
+          <div class="actions" style="margin-top:8px"><input id="st_from" type="text" placeholder="Od (h:mm:ss)" style="width:120px"><button class="small" onclick="stNow('st_from')">▶ Začátek teď</button></div>
+          <div class="actions" style="margin-top:6px"><input id="st_to" type="text" placeholder="Do (h:mm:ss)" style="width:120px"><button class="small" onclick="stNow('st_to')">■ Konec teď</button></div>
+          <div class="actions" style="margin-top:8px"><button class="primary" onclick="stCreate()">Vytvořit klip</button></div>
+        </div>
+        <div class="card" style="padding:14px;margin-top:10px"><b>Zadané klipy</b><div id="st_list" class="hint">Zatím žádné.</div>
+          <div class="hint">Hotové klipy najdeš v záložce Klipy ze streamu.</div></div>
+        <div class="actions" style="margin-top:10px"><button class="small" onclick="openExternal(stJob()&&stJob().url)">Otevřít v prohlížeči</button><button class="small danger" id="st_stop" onclick="stStop()">Ukončit nahrávání</button></div>
+      </div>
+    </div>
+  </section>
 
   <section id="tab-ton" class="hide">
     <div class="card">
@@ -370,9 +405,9 @@ async function api(path, method="GET", body){
   return data;
 }
 function showTab(t){
-  tab=t; $("stagetitle").textContent={clips:"Klipy z videí",live:"Klipy ze streamu",tonout:"Hotová videa To nebo to",queue:"Fronta",ton:"Vyrobit To nebo to",channels:"Sledované kanály",settings:"Nastavení"}[t];
+  tab=t; $("stagetitle").textContent={clips:"Klipy z videí",live:"Klipy ze streamu",tonout:"Hotová videa To nebo to",queue:"Fronta",stream:"Sledování streamu",ton:"Vyrobit To nebo to",channels:"Sledované kanály",settings:"Nastavení"}[t];
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===t));
-  ["clips","live","tonout","queue","ton","channels","settings"].forEach(n=>$("tab-"+n).classList.toggle("hide",n!==t));
+  ["clips","live","tonout","queue","stream","ton","channels","settings"].forEach(n=>$("tab-"+n).classList.toggle("hide",n!==t));
   if(["clips","live","tonout"].includes(t)) loadClips();
   if(t==="settings") fillSettings(true);
 }
@@ -559,15 +594,62 @@ function tonRender(){
     return `<div class="part" id="tonv_${vi}">${head}${v.rounds.map((rnd,ri)=>`<div style="display:flex;gap:12px;margin-bottom:14px">${side(rnd,ri,"a")}${side(rnd,ri,"b")}</div>`).join("")}</div>`;
   }).join("");
 }
-function watchStream(src){
-  let box=$("watchbox");
-  if(!box){ box=document.createElement("div"); box.id="watchbox";
-    box.style.cssText="position:fixed;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));z-index:50;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35)";
-    box.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#1c1c1e;color:#fff;font-size:12px"><span>Živý stream (může se lišit od nahrávky o pár sekund)</span><button onclick="closeWatch()" style="background:none;border:0;color:#fff;font-size:16px;cursor:pointer">✕</button></div><iframe id="watchframe" style="width:100%;aspect-ratio:16/9;border:0;display:block" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`;
-    document.body.appendChild(box); }
-  if($("watchframe").src!==src) $("watchframe").src=src;
-}
+function watchStream(src){ showTab('stream'); }
 function closeWatch(){ const b=$("watchbox"); if(b) b.remove(); }
+
+// ---------- Sledování streamu: přehrávač + ovládání klipů ----------
+let stJobId=null, stPlayer={t:null,at:0}, stClock={s:0,at:0}, stFrameSrc="";
+const fmtHMS=t=>{ t=Math.max(0,Math.floor(t)); return `${Math.floor(t/3600)}:${String(Math.floor(t%3600/60)).padStart(2,"0")}:${String(t%60).padStart(2,"0")}`; };
+function stJob(){ return (state.jobs||[]).find(j=>j.id===stJobId)||null; }
+function stNowClock(){ return stClock.s+(performance.now()-stClock.at)/1000; }
+function stDelay(){ return parseFloat($("st_delay").value)||0; }
+function stDelaySave(){ try{ localStorage.setItem("st_delay",String(stDelay())); }catch(e){} }
+function renderStream(){
+  const cands=(state.jobs||[]).filter(j=>j.kind==="live"&&(j.status==="running"||(j.manual&&j.status==="done")));
+  const run=cands.find(j=>j.status==="running")||cands[0]||null;
+  $("stbadge").classList.toggle("hide",!cands.some(j=>j.status==="running"));
+  if(!run){ $("st_empty").classList.remove("hide"); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; stFrameSrc=""; } stJobId=null; return; }
+  if(run.id!==stJobId){ stJobId=run.id; try{ $("st_delay").value=localStorage.getItem("st_delay")||0; }catch(e){} }
+  $("st_empty").classList.add("hide"); $("st_main").classList.remove("hide");
+  if(run.rec_s!=null){ stClock={s:run.rec_s,at:performance.now()}; }
+  if(run.embed && run.embed!==stFrameSrc){
+    stFrameSrc=run.embed;
+    $("st_frame").src=run.embed.includes("youtube.com")?run.embed+"&origin="+encodeURIComponent(location.origin):run.embed;
+  }
+  $("st_note").textContent=run.embed?"Pokud se přehrávač nezobrazí (streamer zakázal vložení), použij „Otevřít v prohlížeči“. Klipy jde zadávat i tak.":"Tento web nemá vestavěný přehrávač, otevři stream v prohlížeči. Klipy jde zadávat i tak.";
+  $("st_mode").textContent=run.clock_mode==="auto"?"(zjištěno automaticky)":run.clock_mode==="manual"?"(synchronizováno)":"(od začátku nahrávání)";
+  $("st_stop").classList.toggle("hide",run.status!=="running");
+  const L=$("st_list"), reqs=run.requests||[];
+  L.innerHTML=reqs.length?reqs.slice().reverse().map(r=>`${fmtHMS(r.from)} – ${fmtHMS(r.to)} ${r.done?"✓ odesláno ke zpracování":"čeká na nahrání"}`).join("<br>"):"Zatím žádné.";
+}
+setInterval(()=>{
+  if(tab!=="stream"||!stJobId) return;
+  $("st_clock").textContent=fmtHMS(stNowClock());
+  const ytw=$("st_frame").contentWindow;
+  if(ytw && stFrameSrc.includes("youtube.com")){ try{ ytw.postMessage(JSON.stringify({event:"listening",id:1,channel:"widget"}),"*"); }catch(e){} }
+  $("st_ptime").textContent=stPlayer.t!=null?fmtHMS(stPlayer.t):"nezjištěn";
+},1000);
+window.addEventListener("message",ev=>{
+  if(typeof ev.data!=="string"||!ev.origin.includes("youtube")) return;
+  try{ const m=JSON.parse(ev.data); const t=m.info&&m.info.currentTime;
+    if(m.event==="infoDelivery"&&typeof t==="number"){ stPlayer={t,at:performance.now()}; }
+  }catch(e){}
+});
+async function stSyncPlayer(){
+  if(stPlayer.t==null){ alert("Čas přehrávače se nepodařilo zjistit (funguje u YouTube). Zadej ho ručně."); return; }
+  await stSyncValue(fmtHMS(stPlayer.t));
+}
+async function stSyncManual(){ const v=$("st_sync_in").value.trim(); if(v){ await stSyncValue(v); $("st_sync_in").value=""; } }
+async function stSyncValue(v){ try{ await api(`/api/jobs/${stJobId}/sync`,"POST",{value:v}); toast("Čas synchronizován"); refresh(); }catch(e){ alert(e.message); } }
+const stT=(extra=0)=>stNowClock()-stDelay()+extra;
+function stNow(id){ $(id).value=fmtHMS(stT()); }
+async function stRange(a,b){ try{ await api(`/api/jobs/${stJobId}/range`,"POST",{from:fmtHMS(a),to:fmtHMS(b)}); toast("Klip zadán, vznikne po nahrání úseku"); refresh(); }catch(e){ alert(e.message); } }
+function stLast(n){ const e=stT(); stRange(Math.max(0,e-n),e); }
+async function stMark(){ try{ await api(`/api/jobs/${stJobId}/mark`,"POST"); toast("Moment označen"); refresh(); }catch(e){ alert(e.message); } }
+function stCreate(){ const a=$("st_from").value, b=$("st_to").value; if(!a||!b){ alert("Vyplň začátek i konec (nebo použij tlačítka „teď“)."); return; }
+  api(`/api/jobs/${stJobId}/range`,"POST",{from:a,to:b}).then(()=>{ toast("Klip zadán, vznikne po nahrání úseku"); $("st_from").value=""; $("st_to").value=""; refresh(); }).catch(e=>alert(e.message)); }
+async function stStop(){ if(!confirm("Ukončit nahrávání streamu? Už nahrané části zůstanou.")) return; try{ await api(`/api/jobs/${stJobId}/stop`,"POST"); refresh(); }catch(e){ alert(e.message); } }
+
 async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"POST"); toast(`Moment označen (${r.count})`); }catch(e){ alert(e.message); } }
 async function addRange(id){ try{ const r=await api(`/api/jobs/${id}/range`,"POST",{from:$("rf_"+id).value,to:$("rt_"+id).value}); $("rf_"+id).value=""; $("rt_"+id).value=""; toast("Úsek zapsán"); }catch(e){ alert(e.message); } }
 async function syncClock(id){ try{ await api(`/api/jobs/${id}/sync`,"POST",{value:$("sy_"+id).value}); $("sy_"+id).value=""; toast("Čas synchronizován"); refresh(); }catch(e){ alert(e.message); } }
@@ -775,7 +857,7 @@ async function refresh(){
   $("qbadge").textContent=active+waiting; $("qbadge").classList.toggle("hide",!(active+waiting));
   const api_mode = state.selection_mode==="api";
   $("ton_manual").classList.toggle("hide", api_mode); $("ton_apihint").classList.toggle("hide", !api_mode);
-  renderQueue(); renderChannels(); fillSettings(false);
+  renderQueue(); renderStream(); renderChannels(); fillSettings(false);
   const done=state.jobs.filter(j=>j.status==="done").length;
   if(lastDone!==-1 && done!==lastDone && ["clips","live","tonout"].includes(tab)) loadClips();
   lastDone=done;
