@@ -728,6 +728,20 @@ def dispatch_manual(job, title, sess):
             job["log"].append(f"Úsek {_hms(rel)} se zpracovává.")
 
 
+def embed_url(url, vid=None):
+    """Adresa vestavěného přehrávače (YouTube, Twitch, Kick) nebo None."""
+    m = re.search(r"(?:youtu\.be/|[?&]v=|/live/|/embed/)([\w-]{11})", url)
+    if m or ("youtube.com" in url and vid):
+        return f"https://www.youtube.com/embed/{m.group(1) if m else vid}?autoplay=1&mute=1"
+    m = re.match(r"https?://(?:[\w-]+\.)?twitch\.tv/([\w]+)/?(?:$|\?)", url)
+    if m and m.group(1).lower() not in ("videos", "directory"):
+        return f"https://player.twitch.tv/?channel={m.group(1)}&parent=127.0.0.1&parent=localhost&muted=true&autoplay=true"
+    m = re.match(r"https?://(?:www\.)?kick\.com/([\w-]+)/?(?:$|\?)", url)
+    if m:
+        return f"https://player.kick.com/{m.group(1)}?autoplay=true&muted=true"
+    return None
+
+
 def start_live(url, layout=None, manual=False):
     """Spustí nahrávání živého streamu. Automaticky: hotové části se samy zpracují. Ručně: stream se jen nahrává a klipy se zadávají časem."""
     import live
@@ -735,7 +749,7 @@ def start_live(url, layout=None, manual=False):
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live", layout=layout)
     job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
-               manual=manual, pieces=[], pending=[], finished=False,
+               manual=manual, pieces=[], pending=[], finished=False, embed=embed_url(url, info.get("id")),
                clock0=(info.get("start_ts") if isinstance(info.get("start_ts"), (int, float)) and 0 < time.time() - info["start_ts"] < 86400 * 2 else None))
     job["clock_mode"] = "auto" if job["clock0"] else "recording"
     chunk_s = 300 if manual else max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60

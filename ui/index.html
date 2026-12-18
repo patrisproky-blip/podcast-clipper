@@ -456,7 +456,7 @@ function renderQueue(){
       ${j.status==="done"?`<div class="meta" style="margin-top:8px">Vytvořeno klipů: ${j.clips}</div>`:""}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
       ${j.log.length?`<details><summary>Podrobnosti</summary><pre>${esc(j.log.join("\n"))}</pre></details>`:""}
-      ${j.kind==="live"&&j.status==="running"?`<div class="actions"><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
+      ${j.kind==="live"&&j.status==="running"?`<div class="actions">${j.embed?`<button class="small" onclick="watchStream('${j.embed}')">▶ Sledovat stream zde</button>`:""}<button class="small" onclick="openExternal('${esc(j.url)}')">Otevřít v prohlížeči</button><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
         ${j.manual?"":`<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label>`}</div>
         ${j.manual?`<div class="hint"><b>Ruční režim:</b> stream se jen nahrává a nic se sám nevybírá. Klipy zadáš časem od–do nebo tlačítkem Označit moment. Každý klip vznikne do pěti minut od chvíle, kdy je úsek nahraný.</div>`:""}
         <div class="actions" style="margin-top:8px"><input id="rf_${j.id}" type="text" placeholder="Od (např. 12:30)" style="width:130px"><input id="rt_${j.id}" type="text" placeholder="Do (např. 13:10)" style="width:130px"><button class="small" onclick="addRange('${j.id}')">Vytvořit klip z úseku</button></div>
@@ -559,6 +559,15 @@ function tonRender(){
     return `<div class="part" id="tonv_${vi}">${head}${v.rounds.map((rnd,ri)=>`<div style="display:flex;gap:12px;margin-bottom:14px">${side(rnd,ri,"a")}${side(rnd,ri,"b")}</div>`).join("")}</div>`;
   }).join("");
 }
+function watchStream(src){
+  let box=$("watchbox");
+  if(!box){ box=document.createElement("div"); box.id="watchbox";
+    box.style.cssText="position:fixed;right:16px;bottom:16px;width:min(420px,calc(100vw - 32px));z-index:50;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.35)";
+    box.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 10px;background:#1c1c1e;color:#fff;font-size:12px"><span>Živý stream (může se lišit od nahrávky o pár sekund)</span><button onclick="closeWatch()" style="background:none;border:0;color:#fff;font-size:16px;cursor:pointer">✕</button></div><iframe id="watchframe" style="width:100%;aspect-ratio:16/9;border:0;display:block" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>`;
+    document.body.appendChild(box); }
+  if($("watchframe").src!==src) $("watchframe").src=src;
+}
+function closeWatch(){ const b=$("watchbox"); if(b) b.remove(); }
 async function markMoment(id){ try{ const r=await api(`/api/jobs/${id}/mark`,"POST"); toast(`Moment označen (${r.count})`); }catch(e){ alert(e.message); } }
 async function addRange(id){ try{ const r=await api(`/api/jobs/${id}/range`,"POST",{from:$("rf_"+id).value,to:$("rt_"+id).value}); $("rf_"+id).value=""; $("rt_"+id).value=""; toast("Úsek zapsán"); }catch(e){ alert(e.message); } }
 async function syncClock(id){ try{ await api(`/api/jobs/${id}/sync`,"POST",{value:$("sy_"+id).value}); $("sy_"+id).value=""; toast("Čas synchronizován"); refresh(); }catch(e){ alert(e.message); } }
