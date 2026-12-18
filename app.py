@@ -213,6 +213,8 @@ def worker():
                 cfg["layout_mode"] = job["layout"]         # rozložení zvolené u tohoto videa má přednost před nastavením
             if job.get("section"):
                 cfg["download_section"] = tuple(job["section"])
+            if job.get("whole_clip"):
+                cfg["whole_clip"] = True
             if job.get("live"):
                 cfg["manual_marks"] = (job.get("marks") or []) + (job.get("ranges") or [])
                 cfg["marks_only"] = bool(job.get("marks_only"))
@@ -474,7 +476,11 @@ def api_mark(jid):
     j = jobs.get(jid)
     if not j or j.get("kind") != "live" or j["status"] != "running":
         return jsonify(error="Nahrávání už neběží."), 400
-    j["marks"].append(time.time())
+    now = time.time()
+    if j.get("manual"):
+        j["pending"].append({"ws": now - 40, "we": now + 10})
+        return jsonify(ok=True, count=len(j["pending"]))
+    j["marks"].append(now)
     return jsonify(ok=True, count=len(j["marks"]))
 
 
@@ -487,7 +493,7 @@ def _hms(t):
 def api_range(jid):
     """Klip z nahrávaného streamu od–do. Čas je na hodinách stránky (nebo od začátku nahrávání, když nejsou k dispozici)."""
     j = jobs.get(jid)
-    if not j or j.get("kind") != "live" or j["status"] != "running" or not j.get("t0"):
+    if not j or j.get("kind") != "live" or not j.get("t0") or (j["status"] != "running" and not (j.get("manual") and j["pieces"])):
         return jsonify(error="Nahrávání neběží."), 400
     body = request.json or {}
     a, b = parse_time(body.get("from")), parse_time(body.get("to"))
@@ -498,6 +504,10 @@ def api_range(jid):
         return jsonify(error=f"Tohle je před začátkem nahrávání. Nahrávka začíná v čase {_hms(j['t0'] - base)}."), 400
     if base + a >= time.time():
         return jsonify(error=f"Tenhle čas ještě nebyl nahraný (teď je {_hms(time.time() - base)})."), 400
+    if j.get("manual"):
+        j["pending"].append({"ws": base + a, "we": base + b})
+        threading.Thread(target=dispatch_manual, args=(j, j["title"].removeprefix("Živě: "), "m" + jid[:5]), daemon=True).start()
+        return jsonify(ok=True, count=len(j["pending"]))
     j["ranges"].append((base + a, base + b))
     return jsonify(ok=True, count=len(j["ranges"]))
 
@@ -599,8 +609,8 @@ def _public_job(j):
     d["log"] = j["log"][-12:]
     d["parts"] = len(j.get("prompts") or [])
     d["stopping"] = bool(j.get("cancel")) and j["status"] == "running"
-    d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or [])
-    d["marks"] = d["ranges"] = None
+    d["mark_count"] = len(j.get("marks") or []) + len(j.get("ranges") or []) + len(j.get("pending") or [])
+    d["marks"] = d["ranges"] = d["pending"] = d["pieces"] = None
     if j.get("kind") == "live" and j.get("t0"):
         base = j.get("clock0") or j["t0"]
         d["rec_s"] = int(time.time() - base)
@@ -633,6 +643,16 @@ def api_state():
     })
 
 
+def _clean_live_leftovers():
+    """Smaže zbytky nahrávek streamů starší než 3 dny (po pádu nebo zavření aplikace)."""
+    try:
+        for f in (DATA / "live").glob("*"):
+            if f.is_file() and time.time() - f.stat().st_mtime > 3 * 86400:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def parse_time(v):
     """„1:23:10“, „83:10“, „75“ -> sekundy; None při chybě."""
     v = str(v or "").strip()
@@ -653,20 +673,81 @@ def parse_time(v):
 LIVE_RE = re.compile(r"^https?://([\w-]+\.)?(twitch\.tv|kick\.com)/", re.I)
 
 
-def start_live(url, layout=None):
-    """Spustí nahrávání živého streamu po částech; hotové části se samy zařadí ke zpracování."""
+_dispatch_lock = threading.Lock()
+
+
+def _cut_range(job, ws, we, out_dir, tag):
+    """Vystřihne z nahraných částí úsek (wall-clock ws–we); když zasahuje do dvou částí, spojí je."""
+    from platform_utils import ffmpeg_path, hidden_subprocess_kwargs
+    pieces = []
+    for n, p in enumerate(job["pieces"]):
+        lo, hi = max(ws, p["start"]), min(we, p["end"])
+        if hi - lo < 1:
+            continue
+        out = Path(out_dir) / f"{tag}-{n}.mkv"
+        subprocess.run([ffmpeg_path(), "-y", "-loglevel", "error", "-ss", f"{max(0.0, lo - p['start']):.2f}", "-i", p["path"],
+                        "-t", f"{hi - lo:.2f}", "-c", "copy", str(out)], check=True, **hidden_subprocess_kwargs())
+        pieces.append(out)
+    if not pieces:
+        return None
+    if len(pieces) == 1:
+        return pieces[0]
+    lst = Path(out_dir) / f"{tag}.txt"
+    lst.write_text("".join(f"file '{p.as_posix()}'\n" for p in pieces), encoding="utf-8")
+    out = Path(out_dir) / f"{tag}-join.mkv"
+    subprocess.run([ffmpeg_path(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(out)],
+                   check=True, **hidden_subprocess_kwargs())
+    for p in pieces:
+        p.unlink(missing_ok=True)
+    lst.unlink(missing_ok=True)
+    return out
+
+
+def dispatch_manual(job, title, sess):
+    """Z nahraných částí vyrobí klipy pro zadané úseky, jakmile je úsek celý nahraný."""
+    with _dispatch_lock:
+        if not job["pieces"]:
+            return
+        have_to = max(p["end"] for p in job["pieces"])
+        for req in job["pending"]:
+            if req.get("done") or not (req["we"] <= have_to + 1 or job.get("finished")):
+                continue
+            req["done"] = True
+            try:
+                (DATA / "live").mkdir(parents=True, exist_ok=True)
+                path = _cut_range(job, req["ws"], req["we"], DATA / "live", f"{sess}-cut{int(req['ws'])}")
+            except Exception as e:  # noqa: BLE001
+                job["log"].append(f"Střih úseku selhal: {e}")
+                continue
+            if not path:
+                job["log"].append("Úsek nebyl v nahrávce.")
+                continue
+            rel = req["ws"] - (job.get("clock0") or job["t0"] or req["ws"])
+            add_job(str(path), title=f"{title} ({_hms(rel)})", source="živě", live=True, whole_clip=True,
+                    local_id=f"live-{sess}-{int(req['ws'])}", stream_url=job["url"], layout=job.get("layout"))
+            job["log"].append(f"Úsek {_hms(rel)} se zpracovává.")
+
+
+def start_live(url, layout=None, manual=False):
+    """Spustí nahrávání živého streamu. Automaticky: hotové části se samy zpracují. Ručně: stream se jen nahrává a klipy se zadávají časem."""
     import live
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live", layout=layout)
     job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
+               manual=manual, pieces=[], pending=[], finished=False,
                clock0=(info.get("start_ts") if isinstance(info.get("start_ts"), (int, float)) and 0 < time.time() - info["start_ts"] < 86400 * 2 else None))
     job["clock_mode"] = "auto" if job["clock0"] else "recording"
-    chunk_s = max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
+    chunk_s = 300 if manual else max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
     live_dir = DATA / "live"
 
     def on_part(path, idx, started):
         now = time.time()
+        if manual:                       # ruční režim: část se jen uschová, klipy vznikají podle zadaných časů
+            job["pieces"].append({"path": str(path), "start": started, "end": now})
+            job["parts"] = idx
+            threading.Thread(target=dispatch_manual, args=(job, info["title"], sess), daemon=True).start()
+            return
         offsets = [round(m - started, 1) for m in job["marks"] if started - 2 <= m <= now + 2]
         ranges = []
         for ws, we in job["ranges"]:
@@ -677,8 +758,9 @@ def start_live(url, layout=None):
             Path(path).unlink(missing_ok=True)        # v této části nic neoznačeno, nezpracovává se
             job["log"].append(f"Část {idx}: bez značek, přeskočeno.")
             return
-        part = add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
-                       local_id=f"live-{sess}-{idx:03d}", stream_url=url, layout=job.get("layout"), marks=offsets, ranges=ranges, marks_only=bool(job.get("marks_only")))
+        add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
+                local_id=f"live-{sess}-{idx:03d}", stream_url=url, layout=job.get("layout"), marks=offsets, ranges=ranges,
+                marks_only=bool(job.get("marks_only")))
         job["parts"] = idx
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 
@@ -687,7 +769,12 @@ def start_live(url, layout=None):
             live.record(url, live_dir, sess, chunk_s, on_part, lambda: bool(job.get("cancel")),
                         lambda t, p=None: (job.update(t0=job["t0"] or time.time()) if t.startswith("Nahrávám") else None,
                                            job.update(stage=t, **({'pct': p} if p is not None else {}))), log=lambda m: job["log"].append(str(m)))
-            job.update(status="done", pct=100, stage=f"Stream skončil, nahráno částí: {job.get('parts', 0)}")
+            job["finished"] = True
+            if manual:
+                dispatch_manual(job, info["title"], sess)
+            job.update(status="done", pct=100,
+                       stage=(f"Stream skončil, nahráno částí: {len(job['pieces'])}. Klipy jde dál zadávat časem od–do." if manual
+                              else f"Stream skončil, nahráno částí: {job.get('parts', 0)}"))
         except Exception as e:  # noqa: BLE001
             job.update(status="error", stage="Chyba", error=str(e)[:400] or type(e).__name__)
         job["cancel"] = False
@@ -720,7 +807,7 @@ def api_add_job():
         if pr["live"] and section:
             return jsonify(error="Stream právě běží. Úsek zadej přímo u nahrávání v záložce Fronta."), 400
         if pr["live"]:
-            return jsonify(_public_job(start_live(url, layout)))
+            return jsonify(_public_job(start_live(url, layout, manual=body.get("live_mode") == "manual")))
         vod = pr.get("was_live", False)         # YouTube: skončený stream
     if LIVE_RE.match(url) and not vod:
         return jsonify(error="Stream právě neběží. Zadej odkaz, až bude živě, nebo odkaz na záznam."), 400
@@ -735,6 +822,8 @@ def api_delete_job(jid):
         abort(404)
     if job["status"] == "running":
         return jsonify(error="Běžící úlohu nelze smazat."), 409
+    for pc in job.get("pieces") or []:
+        Path(pc["path"]).unlink(missing_ok=True)       # uschované části ručního režimu
     if job["status"] in ("waiting", "error") and (job.get("info") or {}).get("path"):
         Path(job["info"]["path"]).unlink(missing_ok=True)  # stažené video zabírá hodně místa
     job["status"] = "cancelled"
@@ -1585,6 +1674,7 @@ def selftest():
 
 
 def main():
+    _clean_live_leftovers()
     multiprocessing.freeze_support()
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, default=8765)

@@ -153,7 +153,7 @@ def process_video(url, cfg, log=print, progress=None):
     log("Claude vybírá nejlepší momenty...")
     prog(55, "Vybírám nejlepší momenty" if cfg.get("selection_mode") in ("local", "gemini") else "Claude vybírá nejlepší momenty")
     raw_marks = list(cfg.get("manual_marks") or [])
-    if cfg.get("download_section"):                  # ruční úsek: stažený soubor je právě ten úsek
+    if cfg.get("download_section") or cfg.get("whole_clip"):                  # ruční úsek: stažený soubor je právě ten úsek
         raw_marks = [[0.0, float(info.get("duration") or 0) or (transcript.get("duration") or 0)]]
         cfg = dict(cfg, marks_only=True)
     marks = [float(m) for m in raw_marks if not isinstance(m, (list, tuple))]

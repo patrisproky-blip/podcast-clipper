@@ -155,6 +155,8 @@ a:hover{text-decoration:underline}
   </div>
   <div class="addrow" style="margin-top:8px"><label for="t_layout" style="white-space:nowrap">Rozložení klipů</label>
     <select id="t_layout"><option value="">Podle nastavení</option><option value="speaker">Jeden záběr (podcast, povídání)</option><option value="stream">Stream: hra nebo automat nahoře, kamera streamera dole</option><option value="split">Dva lidé pod sebou</option></select></div>
+  <div class="addrow" style="margin-top:8px"><label for="t_livemode" style="white-space:nowrap">Klipy z živého streamu</label>
+    <select id="t_livemode"><option value="auto">Vybrat automaticky</option><option value="manual">Ručně: stream se jen nahraje, klipy zadám sám během vysílání</option></select></div>
   <details class="rangebox"><summary>Jen určitý úsek (od–do)</summary>
     <div class="addrow" style="margin-top:8px"><input id="t_from" type="text" placeholder="Od (např. 1:23:10)" autocomplete="off"><input id="t_to" type="text" placeholder="Do (např. 1:24:05)" autocomplete="off"></div>
     <div class="hint">Vyplníš-li čas, vytvoří se jen jeden klip z tohoto úseku (až 15 minut), a stáhne se jen on, takže je to rychlé i u dlouhého záznamu. Prázdné pole = aplikace vybere momenty sama.</div>
@@ -377,7 +379,7 @@ function showTab(t){
 
 async function addJob(){
   const url=$("url").value.trim(); if(!url) return;
-  try{ await api("/api/jobs","POST",{url,from:$("t_from").value.trim(),to:$("t_to").value.trim(),layout:$("t_layout").value}); $("url").value=""; $("t_from").value=""; $("t_to").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
+  try{ await api("/api/jobs","POST",{url,from:$("t_from").value.trim(),to:$("t_to").value.trim(),layout:$("t_layout").value,live_mode:$("t_livemode").value}); $("url").value=""; $("t_from").value=""; $("t_to").value=""; toast("Přidáno do fronty"); showTab("queue"); refresh(); }
   catch(e){ toast(e.message); }
 }
 $("url").addEventListener("keydown",e=>{ if(e.key==="Enter") addJob(); });
@@ -455,9 +457,10 @@ function renderQueue(){
       ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
       ${j.log.length?`<details><summary>Podrobnosti</summary><pre>${esc(j.log.join("\n"))}</pre></details>`:""}
       ${j.kind==="live"&&j.status==="running"?`<div class="actions"><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
-        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label></div>
+        ${j.manual?"":`<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label>`}</div>
+        ${j.manual?`<div class="hint"><b>Ruční režim:</b> stream se jen nahrává a nic se sám nevybírá. Klipy zadáš časem od–do nebo tlačítkem Označit moment. Každý klip vznikne do pěti minut od chvíle, kdy je úsek nahraný.</div>`:""}
         <div class="actions" style="margin-top:8px"><input id="rf_${j.id}" type="text" placeholder="Od (např. 12:30)" style="width:130px"><input id="rt_${j.id}" type="text" placeholder="Do (např. 13:10)" style="width:130px"><button class="small" onclick="addRange('${j.id}')">Vytvořit klip z úseku</button></div>
-        <div class="hint">${j.clock_mode==="recording"?"Nahráváno":"Čas na stránce streamu"}: <b id="rec_${j.id}">${j.rec_s!=null?fmtRec(j.rec_s):"0:00:00"}</b>${j.clock_mode==="auto"?" (zjištěno automaticky)":j.clock_mode==="manual"?" (synchronizováno)":" (od začátku nahrávání, stránka čas nezveřejňuje)"}. Nahrávání začalo v čase ${fmtRec(j.rec_start_s||0)}. Klip se vytvoří, jakmile se dokončí příslušná část nahrávky.</div>
+        <div class="hint">${j.clock_mode==="recording"?"Nahráváno":"Čas na stránce streamu"}: <b id="rec_${j.id}">${j.rec_s!=null?fmtRec(j.rec_s):"0:00:00"}</b>${j.clock_mode==="auto"?" (zjištěno automaticky)":j.clock_mode==="manual"?" (synchronizováno)":" (od začátku nahrávání, stránka čas nezveřejňuje)"}. Nahrávání začalo v čase ${fmtRec(j.rec_start_s||0)}. Klip se vytvoří, jakmile je úsek nahraný.</div>
         <div class="actions" style="margin-top:8px"><input id="sy_${j.id}" type="text" placeholder="Čas v přehrávači teď (např. 1:12:05)" style="width:230px"><button class="small" onclick="syncClock('${j.id}')">Synchronizovat s přehrávačem</button></div>
         <div class="hint">Když čas nesedí, podívej se do přehrávače na stránce streamu, napiš, co ukazuje, a klikni. Od té chvíle platí časy jako na stránce.</div>
         <div class="hint">Nebo když se stane něco dobrého, klikni. Klip se vytvoří z předchozích asi 40 sekund a 10 sekund po kliknutí, jakmile se dokončí aktuální část nahrávky.</div>`:""}
