@@ -1463,6 +1463,25 @@ def api_pick_folder():
     return jsonify(path=(res[0] if res else None))
 
 
+_fs = {"on": False}
+
+
+@app.post("/api/fullscreen")
+def api_fullscreen():
+    """Přepne okno aplikace na celou obrazovku a zpět (v prohlížeči to udělá stránka sama)."""
+    want = (request.get_json(silent=True) or {}).get("on")
+    try:
+        import webview
+        if not webview.windows:
+            raise RuntimeError("okno není k dispozici")
+        if want is None or bool(want) != _fs["on"]:
+            webview.windows[0].toggle_fullscreen()
+            _fs["on"] = not _fs["on"]
+    except Exception:  # noqa: BLE001
+        return jsonify(error="no-window"), 400
+    return jsonify(on=_fs["on"])
+
+
 @app.post("/api/open-url")
 def api_open_url():
     """Otevře odkaz v běžném prohlížeči (okno aplikace odkazy samo neotevírá)."""

@@ -154,7 +154,7 @@ a:hover{text-decoration:underline}
   <button class="tab" data-tab="storage" onclick="showTab('storage')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>Úložiště</span></button>
   <button class="tab" data-tab="channels" onclick="showTab('channels')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="m9 3.5 3 3.5 3-3.5"/></svg>Kanály</button>
   <button class="tab" data-tab="settings" onclick="showTab('settings')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Nastavení</button>
-  <div class="side-foot"><a id="updbanner" class="hide" target="_blank" rel="noopener" style="display:block;margin-bottom:8px;color:var(--accent);font-weight:600">Je dostupná nová verze</a><button id="updbtn" class="small primary hide" style="margin-bottom:8px" onclick="installUpdate()">Aktualizovat</button><span>Zavřením okna aplikace neskončí, běží dál na pozadí.</span><button class="small" onclick="quitApp()">Ukončit aplikaci</button></div>
+  <div class="side-foot"><button class="small" id="fsbtn" onclick="appFull()" style="margin-bottom:8px;width:100%">⛶ Celá obrazovka (F11)</button><a id="updbanner" class="hide" target="_blank" rel="noopener" style="display:block;margin-bottom:8px;color:var(--accent);font-weight:600">Je dostupná nová verze</a><button id="updbtn" class="small primary hide" style="margin-bottom:8px" onclick="installUpdate()">Aktualizovat</button><span>Zavřením okna aplikace neskončí, běží dál na pozadí.</span><button class="small" onclick="quitApp()">Ukončit aplikaci</button></div>
 </aside>
 <main>
   <h1 class="hero">Z podcastu udělejte svislá videa</h1>
@@ -689,6 +689,20 @@ async function stMove(id){
   if(f.g.id==="clips" && !confirm(`Klipy z „${f.it.name}“ se přesunou do ${dest}. V aplikaci se pak v záložce Klipy už nezobrazí. Pokračovat?`)) return;
   try{ const r=await api("/api/storage/move","POST",{id,dest}); toast("Přesunuto do "+r.path); await loadStorage(); loadClips(); }catch(e){ alert(e.message); }
 }
+let appFs=false;
+async function appFull(want){
+  const on=typeof want==="boolean"?want:!appFs;
+  try{ const r=await api("/api/fullscreen","POST",{on}); appFs=r.on; }
+  catch(e){   // běží v prohlížeči: celou obrazovku zapne stránka
+    try{ if(on) await document.documentElement.requestFullscreen(); else if(document.fullscreenElement) await document.exitFullscreen(); appFs=on; }catch(_){}
+  }
+  $("fsbtn").textContent=appFs?"⛶ Zpět do okna (F11)":"⛶ Celá obrazovka (F11)";
+}
+document.addEventListener("keydown",e=>{
+  if(e.key==="F11"){ e.preventDefault(); appFull(); }
+  else if(e.key==="Escape"&&appFs&&!document.fullscreenElement) appFull(false);
+});
+document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement&&appFs&&!$("st_box").matches(":fullscreen")){ appFs=false; $("fsbtn").textContent="⛶ Celá obrazovka (F11)"; } });
 async function installUpdate(){
   const busy = state && state.jobs.some(j=>j.status==="running"||j.status==="queued");
   if(!confirm((busy?"Právě se zpracovává video. Po aktualizaci se rozdělaná práce obnoví od posledního uloženého místa.\n\n":"")+"Aplikace stáhne novou verzi (asi 250 MB), nainstaluje ji a sama se znovu spustí. Pokračovat?")) return;
