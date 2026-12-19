@@ -135,6 +135,17 @@ a:hover{text-decoration:underline}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #st_main{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:18px;align-items:start}
+#st_box{position:relative}
+.st_bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:34px 14px 10px;background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff;opacity:0;transition:opacity .2s;z-index:3;pointer-events:none}
+#st_box.ctl .st_bar{opacity:1;pointer-events:auto}
+#st_box.iframe_ctl .st_bar{bottom:46px;padding-top:12px;background:rgba(0,0,0,.55);border-radius:12px;left:12px;right:12px}
+.st_bar button,.st_bar select{background:rgba(255,255,255,.18);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:13px}
+.st_bar select option{color:#000}
+.st_bar button,.st_bar select{white-space:nowrap;flex:0 0 auto;width:auto}
+.st_bar select{max-width:170px}
+.st_bar #st_vol{flex:0 1 110px}
+.st_bar .hint{color:#fff}
+.st_bar input[type=range]{width:110px}
 #st_box{width:100%;aspect-ratio:16/9;border-radius:14px;background:#000;overflow:hidden}
 #st_video{width:100%;height:100%;background:#000;display:block}
 #st_frame,#st_twitch,#st_twitch iframe{width:100%;height:100%;border:0;display:block}
@@ -187,14 +198,15 @@ a:hover{text-decoration:underline}
   <section id="tab-stream" class="hide">
     <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.</div>
     <div id="st_main" class="hide">
-      <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video></div>
-        <div class="actions st_ctl" style="margin:10px 0 0;align-items:center;flex-wrap:wrap">
-          <button class="small" id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
+      <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
+        <div id="st_bar" class="st_bar">
+          <button id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
           <input id="st_vol" type="range" min="0" max="100" value="80" style="width:130px" oninput="stVolume(this.value)" aria-label="Hlasitost">
           <span class="hint" id="st_vol_v" style="min-width:38px">80 %</span>
-          <select id="st_q" onchange="stQuality(this.value)" aria-label="Kvalita"><option value="best">Kvalita: nejvyšší</option></select>
-          <button class="small" onclick="stFull()">⛶ Celá obrazovka</button>
+          <span style="flex:1"></span><select id="st_q" onchange="stQuality(this.value)" aria-label="Kvalita"><option value="best">Kvalita: nejvyšší</option></select>
+          <button onclick="stFull()">⛶ Celá obrazovka</button>
         </div>
+</div>
         <div class="hint" id="st_note"></div></div>
       <div class="st_panel">
         <div class="card" style="padding:14px">
@@ -558,7 +570,7 @@ let stHlsObj=null, stHlsOn=false, stLatAvg=null;
 function stHlsStop(){ if(stHlsObj){ try{ stHlsObj.destroy(); }catch(e){} } stHlsObj=null; stHlsOn=false; const v=$("st_video"); if(v){ v.removeAttribute("src"); v.load(); } }
 function stHls(id,embed){
   // Kick nemá ovládání přehrávače zvenku: přehrává se vlastní přehrávač a proud se bere přes aplikaci
-  const fallback=()=>{ stHlsStop(); $("st_video").classList.add("hide"); $("st_frame").classList.remove("hide"); $("st_frame").src=embed; $("st_vol").disabled=true; $("st_mute").disabled=true; $("st_q").disabled=true; };
+  const fallback=()=>{ stHlsStop(); $("st_video").classList.add("hide"); $("st_frame").classList.remove("hide"); $("st_frame").src=embed; $("st_vol").disabled=true; $("st_mute").disabled=true; $("st_q").disabled=true; $("st_box").classList.add("iframe_ctl"); };
   const start=()=>{
     if(!window.Hls||!Hls.isSupported()) return fallback();
     const v=$("st_video"); $("st_frame").classList.add("hide"); v.classList.remove("hide");
@@ -574,7 +586,13 @@ function stHls(id,embed){
   if(window.Hls) return start();
   const sc=document.createElement("script"); sc.src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"; sc.onload=start; sc.onerror=fallback; document.head.appendChild(sc);
 }
+(function(){ const b=$("st_box"); let tm=null;
+  const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
+  b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true});
+  b.addEventListener("mouseleave",()=>b.classList.remove("ctl"));
+})();
 function stQualInit(src){
+  $("st_box").classList.toggle("iframe_ctl",!src.includes("kick.com"));
   const q=$("st_q"); q.innerHTML='<option value="best">Kvalita: nejvyšší</option>';
   const ctl=src.includes("twitch.tv")||src.includes("youtube.com")||src.includes("kick.com");
   q.disabled=!ctl;
