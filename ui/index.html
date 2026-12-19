@@ -358,15 +358,16 @@ a:hover{text-decoration:underline}
 <div id="capmodal" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
   <div class="card" style="max-width:860px;width:100%;max-height:96vh;overflow:auto;display:flex;gap:20px;flex-wrap:wrap">
     <div style="flex:0 0 auto">
-      <div id="cap_box" style="position:relative;height:min(70vh,640px);aspect-ratio:9/16;background:#000;border-radius:12px;overflow:hidden;touch-action:none;cursor:ns-resize">
+      <div id="cap_box" style="position:relative;height:min(70vh,640px);aspect-ratio:9/16;background:#000;border-radius:12px;overflow:hidden;touch-action:none;cursor:move">
         <video id="cap_video" muted loop playsinline style="width:100%;height:100%;object-fit:cover;display:block"></video>
-        <img id="cap_img" alt="" style="position:absolute;left:0;width:100%;transform:translateY(-50%);pointer-events:none">
+        <div id="cap_field" style="position:absolute;transform:translate(-50%,-50%);pointer-events:none;outline:2px dashed rgba(255,255,255,.75);outline-offset:2px;border-radius:6px;display:flex;justify-content:center;align-items:center;min-height:30px"><img id="cap_img" alt="" style="display:block;max-width:100%"></div>
       </div>
-      <div class="hint" style="margin-top:6px">Titulky přetáhni myší nahoru nebo dolů.</div>
+      <div class="hint" style="margin-top:6px">Přetáhni pole s titulky myší kam chceš. Šířku pole měníš posuvníkem.</div>
     </div>
     <div style="flex:1 1 240px;min-width:220px">
       <h2 class="sec" style="margin-top:0;border:none;padding:0">Titulky klipu</h2>
       <div class="actions" style="margin:0 0 12px"><button class="small" onclick="capY(.12)">Nahoře</button><button class="small" onclick="capY(.5)">Uprostřed</button><button class="small" onclick="capY(.82)">Dole</button></div>
+      <div class="field"><label for="cap_fw">Šířka pole s titulky: <span id="cap_fw_v">100</span> %</label><input id="cap_fw" type="range" min="30" max="100" value="100" oninput="capPrev()"></div>
       <div class="field"><label for="cap_style">Styl</label><select id="cap_style" onchange="capPrev()"></select></div>
       <div class="field"><label for="cap_size">Velikost</label><input id="cap_size" type="number" min="30" max="140" onchange="capPrev()"></div>
       <div class="field"><label for="cap_words">Slov na řádek</label><input id="cap_words" type="number" min="1" max="8" onchange="capPrev()"></div>
@@ -723,9 +724,9 @@ document.addEventListener("keydown",e=>{
   else if(e.key==="Escape"&&appFs&&!document.fullscreenElement) appFull(false);
 });
 document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement&&appFs&&!$("st_box").matches(":fullscreen")){ appFs=false; $("fsbtn").textContent="⛶ Celá obrazovka (F11)"; } });
-let capV=null, capF=null, capYv=0.82, capTimer=null;
+let capV=null, capF=null, capXv=0.5, capYv=0.82, capTimer=null;
 function capOpen(v,f){
-  capV=v; capF=f; capYv=0.82;
+  capV=v; capF=f; capXv=0.5; capYv=0.82; $("cap_fw").value=100;
   const sub=(state&&state.defaults&&state.defaults.subtitles)||{};
   $("cap_style").innerHTML=$("s_style").innerHTML; $("cap_style").value=sub.style||"karaoke";
   $("cap_size").value=sub.size||70; $("cap_words").value=sub.words_per_line||3; $("cap_color").value=sub.highlight_color||"FFD400"; $("cap_upper").checked=!!sub.uppercase;
@@ -735,19 +736,25 @@ function capOpen(v,f){
   capPrev(); capPlace();
 }
 function capClose(){ clearInterval(capTimer); const m=$("capmodal"); m.style.display="none"; m.classList.add("hide"); $("cap_video").pause(); $("cap_video").removeAttribute("src"); if(tab==="clips"||tab==="live") loadClips(); }
-function capPlace(){ $("cap_img").style.top=(capYv*100)+"%"; }
-function capY(y){ capYv=y; capPlace(); }
-function capQuery(){ return new URLSearchParams({style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
-function capPrev(){ $("cap_img").src="/api/caption-preview?transparent=1&"+capQuery(); }
+function capPlace(){
+  const f=$("cap_field"), fw=+$("cap_fw").value/100; $("cap_fw_v").textContent=Math.round(fw*100);
+  const im=$("cap_img"), nat=im.naturalWidth||0;
+  f.style.left=(capXv*100)+"%"; f.style.top=(capYv*100)+"%"; f.style.width=(fw*100)+"%";
+  im.style.width=nat?Math.min(100,100*(nat/1080)/fw)+"%":"auto";
+}
+$("cap_img").addEventListener("load",()=>capPlace());
+function capY(y){ capYv=y; capXv=0.5; capPlace(); }
+function capQuery(){ return new URLSearchParams({style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0,fw:$("cap_fw").value/100}); }
+function capPrev(){ { const hw=Math.min(.5,+$("cap_fw").value/200); capXv=Math.max(hw,Math.min(1-hw,capXv)); } capPlace(); $("cap_img").src="/api/caption-preview?transparent=1&"+capQuery(); }
 (function(){ const b=$("cap_box"); let down=false;
-  const mv=e=>{ const r=b.getBoundingClientRect(); capYv=Math.max(.04,Math.min(.96,(e.clientY-r.top)/r.height)); capPlace(); };
+  const mv=e=>{ const r=b.getBoundingClientRect(); capYv=Math.max(.03,Math.min(.97,(e.clientY-r.top)/r.height)); { const hw=Math.min(.5,+$("cap_fw").value/200); capXv=Math.max(hw,Math.min(1-hw,(e.clientX-r.left)/r.width)); } capPlace(); };
   b.addEventListener("pointerdown",e=>{ down=true; b.setPointerCapture(e.pointerId); mv(e); });
   b.addEventListener("pointermove",e=>{ if(down) mv(e); });
   b.addEventListener("pointerup",()=>{ down=false; });
 })();
 async function capApply(){
   $("cap_go").disabled=true; $("cap_msg").textContent="Vytvářím klip s titulky…";
-  try{ await api("/api/captions/apply","POST",{vid:capV,file:capF,y:capYv,style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
+  try{ await api("/api/captions/apply","POST",{vid:capV,file:capF,x:capXv,y:capYv,fw:$("cap_fw").value/100,style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
   catch(e){ $("cap_msg").textContent=e.message; $("cap_go").disabled=false; return; }
   capTimer=setInterval(async()=>{
     try{ const r=await api(`/api/captions/status?vid=${encodeURIComponent(capV)}&file=${encodeURIComponent(capF)}`);

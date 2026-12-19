@@ -415,7 +415,8 @@ def render_caption(texts, active, sc, emph=None):
     """Nakreslí jeden řádek titulků. Vrátí (BGR*alfa jako uint16, 255-alfa jako uint16)."""
     style = sc.get("style", "karaoke")
     size = int(sc["size"] * (1.45 if style == "word" else 1))
-    max_w = OUT_W - 120
+    max_w = int(OUT_W * max(0.2, min(1.0, float(sc.get("field_w", 1.0))))) - 120 if sc.get("field_w") else OUT_W - 120
+    max_w = max(200, max_w)
     while True:
         font = _font(size)
         space = font.getlength(" ")
@@ -517,9 +518,9 @@ def blend_caption(frame, premul, inv_alpha, layout, vh=OUT_H):
     blend_at(frame, premul, inv_alpha, y0)
 
 
-def blend_at(frame, premul, inv_alpha, y0):
+def blend_at(frame, premul, inv_alpha, y0, x_center=None):
     h, w = premul.shape[:2]
-    x0 = (OUT_W - w) // 2
+    x0 = (OUT_W - w) // 2 if x_center is None else int(x_center * OUT_W - w / 2)
     xs, ys = max(0, x0), max(0, y0)
     xe, ye = min(OUT_W, x0 + w), min(OUT_H, y0 + h)
     if xe <= xs or ye <= ys:
@@ -619,7 +620,7 @@ def clip_words(words, clip):
     return out
 
 
-def burn_captions(clean_path, cwords, sc, y_center, out_path, encoder="cpu", on_progress=None):
+def burn_captions(clean_path, cwords, sc, y_center, out_path, encoder="cpu", on_progress=None, x_center=0.5):
     """Z klipu bez titulků vyrobí kopii s titulky. y_center je svislá poloha středu titulků (0 = nahoře, 1 = dole)."""
     clean_path, out_path = Path(clean_path), Path(out_path)
     cap = cv2.VideoCapture(str(clean_path))
@@ -649,7 +650,7 @@ def burn_captions(clean_path, cwords, sc, y_center, out_path, encoder="cpu", on_
                     cur_img = render_caption(states[k][2], states[k][3], sc, states[k][4])
                     cur_idx = k
                 y0 = int(max(0.0, min(1.0, y_center)) * OUT_H - cur_img[0].shape[0] / 2)
-                blend_at(frame, cur_img[0], cur_img[1], y0)
+                blend_at(frame, cur_img[0], cur_img[1], y0, x_center)
             proc.stdin.write(np.ascontiguousarray(frame).tobytes())
             i += 1
             if on_progress and n_frames and i % 15 == 0:

@@ -549,6 +549,11 @@ def _caption_style(src):
     col = re.sub(r"[^0-9a-fA-F]", "", str(src.get("color") or ""))[:6]
     if len(col) == 6:
         sc["highlight_color"] = col
+    try:
+        fw = float(src.get("fw", 1.0))
+        sc["field_w"] = max(0.3, min(1.0, fw))
+    except (TypeError, ValueError):
+        pass
     if "upper" in src:
         sc["uppercase"] = str(src.get("upper")) in ("1", "true", "True")
     return sc
@@ -572,6 +577,10 @@ def api_captions_apply():
         y = max(0.0, min(1.0, float(data.get("y", 0.8))))
     except (TypeError, ValueError):
         y = 0.8
+    try:
+        x = max(0.0, min(1.0, float(data.get("x", 0.5))))
+    except (TypeError, ValueError):
+        x = 0.5
     sc = _caption_style(data)
     key = f"{vid}/{fname}"
     if cap_jobs.get(key, {}).get("status") == "running":
@@ -584,7 +593,7 @@ def api_captions_apply():
         import renderer
         try:
             renderer.burn_captions(path, clip["cwords"], sc, y, folder / out_name, encoder,
-                                   lambda f: cap_jobs[key].update(pct=int(f * 100)))
+                                   lambda f: cap_jobs[key].update(pct=int(f * 100)), x)
             with _cap_lock:
                 m = json.loads(meta_path.read_text(encoding="utf-8"))
                 for c in m.get("clips", []):
@@ -620,11 +629,9 @@ def api_caption_preview():
     if q.get("transparent") == "1":
         alpha = (255 - inv.astype(np.int32)).clip(0, 255)
         rgb = np.where(alpha > 0, premul.astype(np.int32) // np.maximum(alpha, 1), 0).clip(0, 255).astype(np.uint8)
-        frame = np.zeros((h, renderer.OUT_W, 4), np.uint8)
-        x0 = (renderer.OUT_W - premul.shape[1]) // 2
-        sl = slice(max(0, x0), max(0, x0) + min(premul.shape[1], renderer.OUT_W))
-        frame[:, sl, :3] = rgb[:, : sl.stop - sl.start]
-        frame[:, sl, 3] = alpha[:, : sl.stop - sl.start, 0].astype(np.uint8)
+        frame = np.zeros((h, premul.shape[1], 4), np.uint8)
+        frame[..., :3] = rgb
+        frame[..., 3] = alpha[..., 0].astype(np.uint8)
     else:
         frame = np.full((h + 40, renderer.OUT_W, 3), 24, np.uint8)
         renderer.blend_at(frame, premul, inv, 20)
