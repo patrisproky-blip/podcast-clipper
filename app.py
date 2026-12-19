@@ -23,9 +23,9 @@ from pathlib import Path
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
 import config
+import storage
 from downloader import list_channel_videos
 from pipeline import load_transcript, prepare_video, process_video, render_clips
-import thisorthat
 from selector import build_prompts, finalize, parse_answer
 from platform_utils import FROZEN, data_dir, redirect_output_when_windowed, resource, setup_environment
 
@@ -43,7 +43,7 @@ app = Flask(__name__)
 # ----------------------------------------------------------------- nastavení
 
 INT_KEYS = ("clips_per_video", "min_clip_seconds", "max_clip_seconds", "check_interval_min", "stream_cam_size", "max_transcribe_minutes", "live_chunk_min")
-STR_KEYS = ("language", "whisper_model", "whisper_device", "selection_mode", "clip_style", "layout_mode", "stream_cam_corner", "photo_source", "encoder")
+STR_KEYS = ("language", "whisper_model", "whisper_device", "selection_mode", "clip_style", "layout_mode", "stream_cam_corner", "encoder", "subtitle_position")
 
 
 def load_settings():
@@ -85,20 +85,17 @@ def build_cfg():
     cfg["subtitles"].update(s.get("subtitles", {}))
     if cfg.get("selection_mode") not in ("manual", "api", "local", "gemini"):
         cfg["selection_mode"] = "manual"
-    if cfg.get("clip_style") not in ("general", "thisorthat", "stream"):
+    if cfg.get("clip_style") not in ("general", "stream"):
         cfg["clip_style"] = "general"
+    if cfg.get("subtitle_position") not in ("below", "over"):
+        cfg["subtitle_position"] = "below"
     if cfg.get("encoder") not in ("auto", "cpu", "gpu"):
         cfg["encoder"] = "cpu"
-    if cfg.get("photo_source") not in ("web", "pixabay", "none"):
-        cfg["photo_source"] = "web"
     if cfg.get("layout_mode") not in ("split", "speaker", "stream"):
         cfg["layout_mode"] = "speaker"         # starší „auto“ (dva lidé pod sebou) se mění na jeden záběr
     if cfg.get("stream_cam_corner") not in ("br", "bl", "tr", "tl"):
         cfg["stream_cam_corner"] = "br"
     cfg["stream_cam_size"] = max(10, min(50, int(cfg.get("stream_cam_size") or 26)))
-    if cfg["clip_style"] == "thisorthat":  # krátké klipy: jedna otázka a reakce
-        cfg["min_clip_seconds"] = min(cfg["min_clip_seconds"], 12)
-        cfg["max_clip_seconds"] = min(cfg["max_clip_seconds"], 60)
     if s.get("api_key"):
         os.environ["ANTHROPIC_API_KEY"] = s["api_key"]
     return cfg
@@ -227,22 +224,7 @@ def worker():
                     cfg["selection_mode"] = "gemini" if cfg["gemini_key"] else "local"
                     if cfg["selection_mode"] == "local":
                         cfg["clips_per_video"] = 6 if job.get("live") else 24          # lokální výběr nezná absolutní kvalitu, proto přísnější strop
-            if job.get("kind") == "ton":
-                if not job.get("videos"):
-                    req = job["ton_request"]
-                    if not has_api_key():
-                        raise RuntimeError("Chybí API klíč Claude. Použijte ruční výběr (otázky z chatu) nebo klíč vyplňte v Nastavení.")
-                    job.update(stage="Claude vymýšlí otázky", pct=3)
-                    job["videos"] = thisorthat.questions_via_api(req["topic"], req["rounds"], req["videos"], cfg, req.get("english", False))
-                results = thisorthat.generate(job["videos"], job.get("topic", ""), cfg["output_dir"],
-                                              job.get("voice", "vlasta"), log, progress,
-                                              photo={"source": cfg["photo_source"], "pixabay_key": load_settings().get("pixabay_key")},
-                                              eleven_key=load_settings().get("eleven_key"),
-                                              music=bool(load_settings().get("ton_music", True)), mix=job.get("mix"), languages=job.get("languages") or ["cs"],
-                                              fmt=job.get("fmt", "short"), think_s=job.get("think_s"),
-                                              short_rounds=job.get("short_rounds", 6))
-                job.update(status="done", pct=100, stage="Hotovo", clips=len(results))
-            elif job.get("phase") == "render":
+            if job.get("phase") == "render":
                 # klipy vybrané ručně přes chat: zbývá je vytvořit
                 transcript = load_transcript(cfg, job["info"]["id"])
                 results = render_clips(job["info"], transcript, job.get("pending_clips") or [], cfg, log, progress)
@@ -343,7 +325,7 @@ def watcher_loop():
 YT_RE = re.compile(r"^https?://([\w-]+\.)?(youtube\.com|youtu\.be)/", re.I)
 
 
-_HIDDEN_JOB_KEYS = ("cancel", "started_at", "log", "prompts", "pending_clips", "info", "videos", "ton_request")
+_HIDDEN_JOB_KEYS = ("cancel", "started_at", "log", "prompts", "pending_clips", "info", "videos")
 
 
 def app_version():
@@ -553,41 +535,12 @@ def api_stop_job(jid):
     return jsonify(ok=True)
 
 
-@app.post("/api/ton/voice-sample")
-def api_voice_sample():
-    import io
-    import wave
-
-    import numpy as np
-    body = request.get_json(silent=True) or {}
-    voice = body.get("voice")
-    mix = thisorthat.clean_mix(body.get("mix"))
-    name = thisorthat.VOICES.get(voice)
-    if not name:
-        return jsonify(error="Pro tento hlas není ukázka."), 400
-    key = load_settings().get("eleven_key")
-    if name == "eleven" and not key:
-        return jsonify(error="Nejdřív vyplňte klíč ElevenLabs v Nastavení."), 400
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            arr = thisorthat.synth("To nebo to? Pizza, nebo burger? Tady vyhrává pizza.", name, tmp, "ukazka", key, mix["voice_speed"])
-    except Exception as e:  # noqa: BLE001
-        return jsonify(error=f"Ukázku se nepodařilo vytvořit ({type(e).__name__}). Hlas potřebuje internet."), 502
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(thisorthat.SR)
-        w.writeframes((np.clip(arr * mix["voice_vol"] / 100, -1, 1) * 32000).astype("<i2").tobytes())
-    return app.response_class(buf.getvalue(), mimetype="audio/wav")
-
-
 @app.get("/api/report")
 def api_report():
     """Zip pro hlášení chyb: protokoly, průběh úloh a nastavení bez klíčů."""
     import io
     import zipfile
-    secret = ("api_key", "pixabay_key", "eleven_key", "gemini_key", "yt_client", "yt_token")
+    secret = ("api_key", "gemini_key", "yt_client", "yt_token")
     info = {"verze": app_version(), "systém": platform.platform(), "python": sys.version.split()[0],
             "nastavení": {k: v for k, v in load_settings().items() if k not in secret}}
     buf = io.BytesIO()
@@ -637,12 +590,10 @@ def api_state():
         "selection_mode": build_cfg()["selection_mode"],
         "jobs": [_public_job(jobs[i]) for i in reversed(job_order) if i in jobs],
         "channels": load_channels(),
-        "settings": {k: v for k, v in s.items() if k not in ("api_key", "pixabay_key", "eleven_key", "gemini_key", "yt_client", "yt_token")},
-        "has_pixabay_key": bool(s.get("pixabay_key")), "has_gemini_key": bool(s.get("gemini_key")),
+        "settings": {k: v for k, v in s.items() if k not in ("api_key", "gemini_key", "yt_client", "yt_token")},
+        "has_gemini_key": bool(s.get("gemini_key")),
         "output_dir": build_cfg()["output_dir"], "default_output_dir": str(DATA / "Klipy"),
-        "has_eleven_key": bool(s.get("eleven_key")),
         "yt_client": bool(s.get("yt_client")), "yt_connected": bool(s.get("yt_token")),
-        "ton_music": bool(s.get("ton_music", True)),
         "defaults": build_cfg() | {"subtitles": build_cfg()["subtitles"]},
     })
 
@@ -958,93 +909,6 @@ def api_job_render(jid):
     return jsonify(ok=True, clips=len(chosen))
 
 
-def _ton_params(data):
-    topic = "\n".join(thisorthat.split_topics(data.get("topic")))[:600]
-    n_topics = max(1, len(thisorthat.split_topics(topic)))
-    long = data.get("format") in ("long", "both")
-    max_rounds = thisorthat.MAX_ROUNDS_LONG if long else thisorthat.MAX_ROUNDS
-    max_videos = thisorthat.MAX_VIDEOS_LONG if long else thisorthat.MAX_VIDEOS
-    try:
-        rounds = max(2, min(max_rounds, int(data.get("rounds") or (36 if long else 6))))
-        videos = max(1, min(max_videos, int(data.get("videos") or 1)))
-    except (TypeError, ValueError):
-        rounds, videos = (36 if long else 6), 1
-    videos = max(1, min(videos, max_videos // n_topics))  # celkem nejvýše 20 krátkých nebo 5 dlouhých videí
-    return topic, rounds, videos
-
-
-@app.post("/api/ton/prompt")
-def api_ton_prompt():
-    topic, rounds, videos = _ton_params(request.json or {})
-    if not topic:
-        return jsonify(error="Napište téma, například „jídlo“ nebo „filmy“."), 400
-    return jsonify(prompt=thisorthat.build_prompt(topic, rounds, videos, bool((request.json or {}).get("english"))))
-
-
-def _photo_cfg():
-    return {"source": build_cfg()["photo_source"], "pixabay_key": load_settings().get("pixabay_key")}
-
-
-@app.post("/api/ton/parse")
-def api_ton_parse():
-    try:
-        return jsonify(videos=thisorthat.parse_questions(str((request.json or {}).get("answer") or "")))
-    except ValueError as e:
-        return jsonify(error=str(e)), 400
-
-
-@app.post("/api/ton/preview")
-def api_ton_preview():
-    """Obrázky jednoho videa (nebo jedné otázky) pro náhled před vytvořením."""
-    from concurrent.futures import ThreadPoolExecutor
-    try:
-        vids = thisorthat.sanitize_videos([(request.json or {}).get("video") or {}])
-    except ValueError as e:
-        return jsonify(error=str(e)), 400
-    out_root, photo = build_cfg()["output_dir"], _photo_cfg()
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        imgs = list(ex.map(lambda r: thisorthat.preview_pictures(r, out_root, photo), vids[0]["rounds"]))
-    return jsonify(video=vids[0], images=imgs)
-
-
-@app.post("/api/ton/generate")
-def api_ton_generate():
-    data = request.json or {}
-    topic, rounds, videos = _ton_params(data)
-    answer = str(data.get("answer") or "").strip()
-    if data.get("videos"):
-        try:
-            vids = thisorthat.sanitize_videos(data["videos"])
-        except ValueError as e:
-            return jsonify(error=str(e)), 400
-    elif answer:
-        try:
-            vids = thisorthat.parse_questions(answer)
-        except ValueError as e:
-            return jsonify(error=str(e)), 400
-    elif build_cfg()["selection_mode"] == "api":
-        vids = None
-    else:
-        return jsonify(error="Vložte odpověď od Claude (blok s otázkami)."), 400
-    if not topic and vids:
-        topic = vids[0]["title"]
-    if not topic:
-        return jsonify(error="Napište téma."), 400
-    shown = ", ".join(thisorthat.split_topics(topic))[:80]
-    job = add_job("", title=f"To nebo to: {shown}", source="generátor", start=False)
-    voice = data.get("voice") if data.get("voice") in thisorthat.VOICES else "vlasta"
-    english = bool(data.get("english"))
-    if english and vids and any(not (r.get("a_en") and r.get("b_en")) for v in vids for r in v["rounds"]):
-        return jsonify(error="V odpovědi chybí anglické překlady. Znovu zkopírujte pokyny se zapnutou anglickou verzí "
-                             "a pošlete je Claudovi, nebo anglickou verzi vypněte."), 400
-    job.update(kind="ton", topic=topic, voice=voice, languages=["cs", "en"] if english else ["cs"],
-               fmt=data.get("format") if data.get("format") in ("long", "both") else "short",
-               short_rounds=max(2, min(12, int(data.get("short_rounds") or 6))) if str(data.get("short_rounds") or "6").isdigit() else 6,
-               think_s=max(3, min(20, int(data.get("think_s") or thisorthat.LONG_THINK_S))) if str(data.get("think_s") or "8").isdigit() else thisorthat.LONG_THINK_S, mix=thisorthat.clean_mix(data.get("mix")), videos=vids, ton_request={"topic": topic, "rounds": rounds, "videos": videos, "english": english})
-    job_queue.put(job["id"])
-    return jsonify(_public_job(job))
-
-
 @app.post("/api/channels")
 def api_add_channel():
     data = request.json or {}
@@ -1125,25 +989,11 @@ def api_save_settings():
         s["gemini_key"] = str(data["gemini_key"]).strip()
     elif data.get("clear_gemini_key"):
         s.pop("gemini_key", None)
-    if data.get("pixabay_key") is not None and "pixabay_key" in data:
-        key = str(data["pixabay_key"]).strip()
-        if key:
-            s["pixabay_key"] = key
-        elif data.get("clear_pixabay_key"):
-            s.pop("pixabay_key", None)
-    if data.get("eleven_key") is not None and "eleven_key" in data:
-        key = str(data["eleven_key"]).strip()
-        if key:
-            s["eleven_key"] = key
-        elif data.get("clear_eleven_key"):
-            s.pop("eleven_key", None)
-    if "photo_source" in data and data["photo_source"] not in ("web", "pixabay", "none"):
-        return jsonify(error="Neznámý zdroj fotek."), 400
     if "layout_mode" in data and data["layout_mode"] not in ("auto", "split", "speaker", "stream"):
         return jsonify(error="Neznámé rozložení videa."), 400
     if "stream_cam_corner" in data and data["stream_cam_corner"] not in ("br", "bl", "tr", "tl"):
         return jsonify(error="Neznámá poloha kamery."), 400
-    if "clip_style" in data and data["clip_style"] not in ("general", "thisorthat", "stream"):
+    if "clip_style" in data and data["clip_style"] not in ("general", "stream"):
         return jsonify(error="Neznámý typ klipů."), 400
     if "selection_mode" in data and data["selection_mode"] not in ("manual", "api", "local", "gemini"):
         return jsonify(error="Neznámý způsob výběru momentů."), 400
@@ -1156,8 +1006,6 @@ def api_save_settings():
                 s[k] = int(data[k])
             except (TypeError, ValueError):
                 return jsonify(error=f"Hodnota {k} musí být číslo."), 400
-    if "ton_music" in data:
-        s["ton_music"] = bool(data["ton_music"])
     if "keep_source" in data:
         s["keep_source"] = bool(data["keep_source"])
     if "subtitles" in data:
@@ -1213,6 +1061,51 @@ def api_delete_output(vid):
         abort(404)
     shutil.rmtree(folder)
     return jsonify(ok=True)
+
+
+def _storage_busy():
+    return any(j.get("status") in ("running", "queued") for j in jobs.values())
+
+
+def _storage_paths():
+    c = build_cfg()
+    return DATA, c["output_dir"], c["work_dir"]
+
+
+@app.get("/api/storage")
+def api_storage():
+    return jsonify(storage.overview(*_storage_paths()))
+
+
+@app.post("/api/storage/delete")
+def api_storage_delete():
+    item = str((request.json or {}).get("id") or "")
+    if item.split(":", 1)[0] in ("work", "live") and _storage_busy():
+        return jsonify(error="Právě se zpracovává video. Počkejte, až úlohy doběhnou, nebo je ukončete."), 409
+    try:
+        freed = storage.delete(item, *_storage_paths())
+    except KeyError as e:
+        return jsonify(error=str(e.args[0])), 404
+    except OSError as e:
+        return jsonify(error=f"Smazání se nepovedlo: {e.strerror or e}"), 500
+    return jsonify(ok=True, freed=freed)
+
+
+@app.post("/api/storage/move")
+def api_storage_move():
+    body = request.get_json(silent=True) or {}
+    item, dest = str(body.get("id") or ""), str(body.get("dest") or "").strip()
+    if not dest:
+        return jsonify(error="Vyberte cílovou složku."), 400
+    if item.split(":", 1)[0] == "live" and _storage_busy():
+        return jsonify(error="Právě se zpracovává video. Počkejte, až úlohy doběhnou."), 409
+    try:
+        target = storage.move(item, dest, *_storage_paths())
+    except KeyError as e:
+        return jsonify(error=str(e.args[0])), 404
+    except (ValueError, OSError, shutil.Error) as e:
+        return jsonify(error=str(e) if isinstance(e, ValueError) else f"Přesun se nepovedl: {getattr(e, 'strerror', None) or e}"), 400
+    return jsonify(ok=True, path=target)
 
 
 @app.post("/api/open-folder")
@@ -1616,21 +1509,22 @@ def selftest():
         assert len(clips) == 1, "ruční výběr nevrátil klip"
         return f"{len(parts)} část, {len(clips)} klip"
 
-    def t_ton():
+    def t_storage():
         with tempfile.TemporaryDirectory() as tmp:
-            out = Path(tmp) / "t.mp4"
-            thisorthat.render_video({"title": "Test", "rounds": [{"a": "Káva", "ea": "", "b": "Čaj", "eb": ""}]}, out, voice=None)
-            assert out.exists() and out.stat().st_size > 5000, "video To nebo to je prázdné"
-            return f"{out.stat().st_size} B"
+            out, work = Path(tmp) / "k", Path(tmp) / "w"
+            (out / "v1").mkdir(parents=True)
+            (out / "v1" / "a.mp4").write_bytes(b"x" * 1000)
+            work.mkdir()
+            o = storage.overview(tmp, out, work)
+            assert o["groups"][0]["items"][0]["bytes"] == 1000, "Úložiště špatně počítá velikost"
+            dest = Path(tmp) / "d"
+            storage.move("clips:v1", dest, tmp, out, work)
+            assert (dest / "v1" / "a.mp4").exists(), "přesun složky selhal"
+            return "přehled i přesun fungují"
 
     def t_window():
         import webview
         return f"pywebview {getattr(webview, '__version__', 'ok')} (okno potřebuje Microsoft Edge WebView2, ve Windows 10 a 11 bývá)"
-
-    def t_voice_lib():
-        import edge_tts  # noqa: F401
-        import aiohttp  # noqa: F401
-        return "edge-tts načten (samotný hlas potřebuje internet)"
 
     def t_model_choice():
         import transcriber
@@ -1673,8 +1567,6 @@ def selftest():
     check("ONNX runtime (VAD)", t_onnx)
     check("zkušební přepis (model tiny)", t_transcribe, required=False)  # potřebuje internet
     check("ruční výběr momentů", t_manual)
-    check("video To nebo to", t_ton)
-    check("hlas (edge-tts)", t_voice_lib)
     def t_gpu():
         import renderer
         return "h264_amf " + ("funguje" if renderer.gpu_encoder_ok() else "nedostupný (použije se CPU)")
@@ -1683,6 +1575,7 @@ def selftest():
     check("výběr modelu přepisu", t_model_choice)
     check("anthropic", t_anthropic)
     check("rozhraní", t_ui)
+    check("úložiště", t_storage)
     check("zkušební render klipu", t_render)
 
     lines.append("VÝSLEDEK: " + ("SELHALO: " + ", ".join(failed) if failed else "vše v pořádku"))

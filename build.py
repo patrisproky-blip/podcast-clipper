@@ -26,7 +26,7 @@ BUILD_BIN = ROOT / "build_bin"
 IS_WIN = sys.platform.startswith("win")
 IS_MAC = sys.platform == "darwin"
 NAME = "PodcastClipper"
-REQUIRED = {"faster_whisper", "ctranslate2", "yt_dlp", "yt_dlp_ejs", "anthropic", "edge_tts"}
+REQUIRED = {"faster_whisper", "ctranslate2", "yt_dlp", "yt_dlp_ejs", "anthropic"}
 
 
 def make_executable(p):
@@ -124,7 +124,7 @@ def main():
         *(["--icon", str(ROOT / "assets" / "icon.ico")] if IS_WIN and (ROOT / "assets" / "icon.ico").exists() else []),
     ]
     for mod in ("faster_whisper", "ctranslate2", "onnxruntime", "av", "tokenizers", "yt_dlp", "yt_dlp_ejs",
-                "anthropic", "certifi", "edge_tts", "aiohttp", "ddgs", "primp", "webview", "clr_loader", "pythonnet"):
+                "anthropic", "certifi", "webview", "clr_loader", "pythonnet"):
         if has(mod):
             args += ["--collect-all", mod]
         elif mod in REQUIRED:

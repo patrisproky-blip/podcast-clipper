@@ -46,21 +46,6 @@ Nezačínej uprostřed myšlenky ani slovy typu "no a tak..." či odpovědí bez
 - Úseky označené [hlasitě] mají výrazně zvýšenou hlasitost zvuku (smích, výkřiky, důraz). Bývají zajímavé, ale vybírej je jen když dávají smysl i obsahem.
 - Nevymýšlej nic, co v přepisu není. Název a hook piš česky, přirozeně, bez clickbaitových lží."""
 
-RULES_TON = """Jsi zkušený střihač krátkých vertikálních videí (TikTok, YouTube Shorts, Instagram Reels) \
-z podcastů. Hledáš výhradně úseky, kde se hraje hra „To nebo to“ (anglicky „This or that“ / „Would you rather“): \
-někdo nahlas přečte nebo vysloví dvě možnosti a ostatní si vybírají jednu z nich, často s krátkou reakcí nebo vtipem.
-
-Pravidla výběru:
-- Klip začíná těsně před otázkou, tedy v okamžiku, kdy zazní první možnost. Nezačínej dřív, žádný úvod ani povídání před hrou.
-- Obě možnosti musí být v klipu slyšet celé.
-- Klip pokračuje odpověďmi a vtipnými nebo překvapivými reakcemi a končí po dokončené reakci na poslední odpověď, ne uprostřed věty.
-- Jedna otázka = jeden klip. Když hra pokračuje další otázkou, začni nový klip. Jen když jsou otázky velmi krátké, můžeš spojit dvě až tři za sebou.
-- Vyber nejzábavnější otázky: kontroverzní volby, silné reakce, neshoda mezi hosty, překvapivé nebo vtipné odpovědi. Nudné nebo bez reakce vynech.
-- Značka [hlasitě] u věty znamená zvýšenou hlasitost, často smích nebo silnou reakci.
-- Pokud v přepisu žádná taková hra není, vrať prázdný seznam. Nevymýšlej nic, co v přepisu není.
-- Časy `start` a `end` v sekundách podle časových značek v přepisu. Klipy se nesmí překrývat. Název piš česky, krátký, ve tvaru dvou možností (například „Pizza nebo burger?“)."""
-
-
 RULES_STREAM = """Jsi zkušený střihač krátkých vertikálních videí (TikTok, YouTube Shorts, Instagram Reels) \
 ze záznamů živých přenosů (stream na Twitchi nebo Kicku). Z přepisu hledáš úseky, které zaberou i bez znalosti zbytku streamu.
 
@@ -83,7 +68,7 @@ QUALITY_ONLY = ("\n- Počet klipů není pevný: vyber jen skutečně silné mom
 
 def rules(cfg):
     style = cfg.get("clip_style")
-    base = RULES_TON if style == "thisorthat" else RULES_STREAM if style == "stream" else RULES
+    base = RULES_STREAM if style == "stream" else RULES
     return base + (QUALITY_ONLY if cfg.get("min_score") else "")
 
 

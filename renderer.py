@@ -254,15 +254,23 @@ def _resize_sharp(img, w, h):
     return out
 
 
-def _compose(frame, layout, centers):
+BAND_H = 480   # pruh pod videem, ve kterém jsou titulky (video je pak 1080×1440)
+
+
+def video_height(cfg):
+    """Výška obrazu videa uvnitř klipu: s titulky pod videem je obraz nižší a dole zbývá černý pruh."""
+    return OUT_H - BAND_H if cfg.get("subtitle_position", "below") == "below" else OUT_H
+
+
+def _compose(frame, layout, centers, vh=OUT_H):
     H, W = frame.shape[:2]
     if layout == "single":
-        cw = min(W, int(H * 9 / 16))
-        return _resize_sharp(_crop(frame, centers[0], cw), OUT_W, OUT_H)
-    cw = min(W, int(H * 9 / 8))
-    half = OUT_H // 2
+        cw = min(W, int(H * OUT_W / vh))
+        return _resize_sharp(_crop(frame, centers[0], cw), OUT_W, vh)
+    half = vh // 2
+    cw = min(W, int(H * OUT_W / half))
     top = _resize_sharp(_crop(frame, centers[0], cw), OUT_W, half)
-    bot = _resize_sharp(_crop(frame, centers[1], cw), OUT_W, half)
+    bot = _resize_sharp(_crop(frame, centers[1], cw), OUT_W, vh - half)
     return np.vstack([top, bot])
 
 
@@ -321,32 +329,33 @@ def detect_stream_layout(path):
     return {"corner": "none", "size": 26}
 
 
-def _compose_stream(frame, cfg):
+def _compose_stream(frame, cfg, vh=OUT_H):
     """Hra nahoře (na šířku, s rozmazaným pozadím), kamera dole (oříznutý výřez ze zdrojového obrazu)."""
     H, W = frame.shape[:2]
-    cw = min(W, int(H * 9 / 16))
+    cw = min(W, int(H * OUT_W / vh))
     x0 = (W - cw) // 2
-    small = cv2.resize(frame[:, x0:x0 + cw], (54, 96), interpolation=cv2.INTER_AREA)
-    bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (OUT_W, OUT_H), interpolation=cv2.INTER_LINEAR)
+    small = cv2.resize(frame[:, x0:x0 + cw], (54, max(8, int(54 * vh / OUT_W))), interpolation=cv2.INTER_AREA)
+    bg = cv2.resize(cv2.GaussianBlur(small, (0, 0), 3), (OUT_W, vh), interpolation=cv2.INTER_LINEAR)
     bg = (bg * 0.55).astype(np.uint8)
 
+    split = int(STREAM_SPLIT * vh / OUT_H)
     gh = int(OUT_W * H / W)
     game = cv2.resize(frame, (OUT_W, gh), interpolation=cv2.INTER_AREA)
     if cfg.get("stream_cam_corner") == "none":      # bez kamery: hra uprostřed celé výšky
-        gy = max(0, (OUT_H - gh) // 2)
-        bg[gy:gy + gh] = game[: OUT_H - gy]
+        gy = max(0, (vh - gh) // 2)
+        bg[gy:gy + gh] = game[: vh - gy]
         return bg
-    gy = max(0, (STREAM_SPLIT - gh) // 2)
-    bg[gy:gy + gh] = game[: OUT_H - gy]
+    gy = max(0, (split - gh) // 2)
+    bg[gy:gy + gh] = game[: vh - gy]
 
     cx, cy, bw, bh = _cam_box(W, H, cfg)
     cam = frame[cy:cy + bh, cx:cx + bw]
-    area_h = OUT_H - STREAM_SPLIT
+    area_h = vh - split
     k = max(OUT_W / cam.shape[1], area_h / cam.shape[0])
     cam = cv2.resize(cam, (int(cam.shape[1] * k) + 1, int(cam.shape[0] * k) + 1), interpolation=cv2.INTER_CUBIC)
     ox, oy = (cam.shape[1] - OUT_W) // 2, (cam.shape[0] - area_h) // 2
-    bg[STREAM_SPLIT:] = cam[oy:oy + area_h, ox:ox + OUT_W]
-    cv2.line(bg, (0, STREAM_SPLIT), (OUT_W, STREAM_SPLIT), (0, 0, 0), 6)
+    bg[split:] = cam[oy:oy + area_h, ox:ox + OUT_W]
+    cv2.line(bg, (0, split), (OUT_W, split), (0, 0, 0), 6)
     return bg
 
 
@@ -488,8 +497,11 @@ def blend_hook(frame, premul, inv_alpha, fade=1.0):
     blend_at(frame, premul, inv_alpha, 230)
 
 
-def blend_caption(frame, premul, inv_alpha, layout):
+def blend_caption(frame, premul, inv_alpha, layout, vh=OUT_H):
     h = premul.shape[0]
+    if vh < OUT_H:                                   # titulky ve vlastním pruhu pod videem
+        blend_at(frame, premul, inv_alpha, vh + (OUT_H - vh) // 2 - h // 2)
+        return
     if layout == "stream":
         y0 = STREAM_SPLIT - h // 2
     else:
@@ -545,6 +557,7 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
                 hook_img = None
         HOOK_S = 2.8
 
+        vh = video_height(cfg)
         cmd = [
             ffmpeg_path(), "-y", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}", "-r", f"{fps:.5f}", "-i", "-",
@@ -566,15 +579,20 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
                     break
                 t = i / fps
                 if layout == "stream":
-                    composed = np.ascontiguousarray(_compose_stream(frame, cfg))
+                    picture = _compose_stream(frame, cfg, vh)
                 else:
-                    composed = np.ascontiguousarray(_compose(frame, layout, track(t)))
+                    picture = _compose(frame, layout, track(t), vh)
+                if vh < OUT_H:                      # černý pruh dole pro titulky
+                    composed = np.zeros((OUT_H, OUT_W, 3), np.uint8)
+                    composed[:vh] = picture
+                else:
+                    composed = np.ascontiguousarray(picture)
                 k = bisect.bisect_right(starts, t) - 1
                 if k >= 0 and t < states[k][1]:
                     if k != cur_idx:
                         cur_img = render_caption(states[k][2], states[k][3], cfg["subtitles"], states[k][4])
                         cur_idx = k
-                    blend_caption(composed, cur_img[0], cur_img[1], layout)
+                    blend_caption(composed, cur_img[0], cur_img[1], layout, vh)
                 if hook_img is not None and t < HOOK_S:
                     blend_hook(composed, hook_img[0], hook_img[1], min(1.0, (HOOK_S - t) / 0.4, 1.0 if t >= 0.12 else t / 0.12))
                 proc.stdin.write(composed.tobytes())

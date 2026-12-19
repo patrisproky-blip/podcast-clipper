@@ -10,8 +10,8 @@ DEFAULTS = {
     "whisper_device": "cpu",       # sestavená aplikace neobsahuje ovladače grafické karty
     "whisper_compute_type": "int8",
     "selection_mode": "manual",    # "manual" = ručně přes chat Claude (zdarma), "api" = automaticky přes API
-    "clip_style": "general",       # "general", "thisorthat" (hra To nebo to) nebo "stream"
-    "photo_source": "web",         # fotky ve videích To nebo to: "web" (vyhledávání obrázků), "pixabay" (klíč) nebo "none"
+    "clip_style": "general",       # "general" nebo "stream"
+    "subtitle_position": "below",  # below = titulky v pruhu pod videem, over = přes obraz
     "encoder": "cpu",              # cpu | gpu | auto (AMD AMF, s automatickým návratem na CPU)
     "layout_mode": "speaker",      # speaker = jeden záběr, split = dva lidé pod sebou, stream = hra nahoře a kamera dole
     "stream_cam_corner": "br",

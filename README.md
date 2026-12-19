@@ -46,9 +46,8 @@ Výběr momentů přes chat je zdarma, ale vyžaduje vaši krátkou práci u ka�
 
 - **Klipy:** hotová videa s přehrávačem, názvem, hookem a skóre. Jdou stáhnout.
 - **Fronta:** průběh zpracování a výběr momentů přes chat. Při chybě je tlačítko *Zkusit znovu*.
-- **To nebo to:** vyrobí od nuly svislá videa se hrou „To nebo to“ (nahoře modrá, dole červená možnost s obrázkem, namluvená otázka českým hlasem, odpočet 3, 2, 1, procenta pro zábavu a výzva do komentářů). Hlas (Microsoft Edge TTS) a loga značek (podle domény, z veřejné služby ikon webů) a obrázky (Noto Emoji, licence Apache 2.0) se stahují z internetu, bez nich video vznikne jen s textem. Zadáte jedno nebo více témat (jedno na řádek, pro hromadnou výrobu), zkopírujete pokyny do chatu na claude.ai, odpověď vložíte zpět a aplikace videa vytvoří. Hotová videa najdete v záložce Klipy.
 - **Kanály:** přidáte kanál podcastu a aplikace sama zpracuje každý nový díl (musí běžet).
-- **Nastavení:** jazyk, přesnost přepisu, typ hledaných klipů (podcast, hra „To nebo to“, záznam streamu), rozložení videa (podcast nebo hra nahoře a kamera dole), počet a délka klipů, styl titulků (zvýrazněné slovo, tmavý podklad, bez zvýraznění, jedno velké slovo) a zdroj fotek pro videa „To nebo to“ (obrázky z internetu bez klíče, Pixabay nebo bez fotek).
+- **Nastavení:** jazyk, přesnost přepisu, typ hledaných klipů (podcast, záznam streamu), rozložení videa (podcast nebo hra nahoře a kamera dole), počet a délka klipů, styl titulků (zvýrazněné slovo, tmavý podklad, bez zvýraznění, jedno velké slovo).
 
 Zavřením okna prohlížeče aplikace neskončí, běží dál na pozadí. Vypnete ji tlačítkem *Ukončit aplikaci* dole.
 
@@ -71,7 +70,6 @@ Spuštění ze zdrojů: `pip install -r requirements.txt` a `python app.py` (pot
 
 
 ## Novinky
-- Videa „To nebo to“ mají hudbu na pozadí (vlastní smyčka, ztiší se pod hlasem; jde vypnout v Nastavení) a procenta se rozjedou od nuly.
 - Nové rozložení podcastu „jeden velký záběr, kamera sleduje mluvčího“: aplikace pozná, kdo zrovna mluví, podle pohybu úst a kameru na něj přepne.
 
 - Doporučená instalace: PodcastClipper-Setup.exe (nabídka Start, ikona na ploše, odinstalace v Nastavení Windows).
