@@ -192,7 +192,7 @@ a:hover{text-decoration:underline}
           <div style="font-size:13px;margin-top:4px">Čas přehrávače: <b id="st_ptime">nezjištěn</b></div>
           <div class="actions" style="margin-top:8px"><button class="small" id="st_sync_btn" onclick="stSyncPlayer()">Synchronizovat podle přehrávače</button></div>
           <div class="actions" style="margin-top:6px"><input id="st_sync_in" type="text" placeholder="nebo ručně (např. 1:12:05)" style="width:190px"><button class="small" onclick="stSyncManual()">Nastavit</button></div>
-          <div class="actions" style="margin-top:6px"><label class="hint" for="st_delay">Zpoždění přehrávače (s)</label><input id="st_delay" type="number" min="0" max="120" value="0" style="width:80px" onchange="stDelaySave()"></div>
+          <div class="actions" style="margin-top:6px"><label class="hint" for="st_delay">Zpoždění přehrávače (s)</label><span class="hint" id="st_delay_auto"></span><input id="st_delay" type="number" min="0" max="120" value="0" style="width:80px" onchange="stDelaySave()"></div>
         </div>
         <div class="card" style="padding:14px;margin-top:10px">
           <b>Rychlý klip z toho, co jsi právě viděl</b>
@@ -529,7 +529,7 @@ function stTwitch(channel){
   sc.onerror=()=>{ $("st_twitch").classList.add("hide"); $("st_frame").classList.remove("hide"); $("st_frame").src=stFrameSrc; };
   document.head.appendChild(sc);
 }
-let stHlsObj=null, stHlsOn=false;
+let stHlsObj=null, stHlsOn=false, stLatAvg=null;
 function stHlsStop(){ if(stHlsObj){ try{ stHlsObj.destroy(); }catch(e){} } stHlsObj=null; stHlsOn=false; const v=$("st_video"); if(v){ v.removeAttribute("src"); v.load(); } }
 function stHls(id,embed){
   // Kick nemá ovládání přehrávače zvenku: přehrává se vlastní přehrávač a proud se bere přes aplikaci
@@ -612,6 +612,12 @@ setInterval(()=>{
   $("st_clock").textContent=fmtHMS(stNowClock());
   const ytw=$("st_frame").contentWindow;
   if(ytw && stFrameSrc.includes("youtube.com")){ try{ ytw.postMessage(JSON.stringify({event:"listening",id:1,channel:"widget"}),"*"); }catch(e){} }
+  if(stHlsOn&&stHlsObj&&isFinite(stHlsObj.latency)&&stHlsObj.latency>=0){     // vlastní přehrávač: zpoždění za živým koncem se měří samo
+    const lat=stHlsObj.latency; stLatAvg=stLatAvg==null?lat:stLatAvg*0.7+lat*0.3;
+    $("st_delay").value=Math.round(stLatAvg); $("st_delay").readOnly=true;
+    stPlayer={t:Math.max(0,stNowClock()-stLatAvg),at:performance.now()};
+    $("st_delay_auto").textContent="(měří se automaticky)";
+  } else { $("st_delay").readOnly=false; stLatAvg=null; $("st_delay_auto").textContent=""; }
   $("st_ptime").textContent=stPlayer.t!=null?fmtHMS(stPlayer.t):"nezjištěn";
 },1000);
 window.addEventListener("message",ev=>{
@@ -621,6 +627,7 @@ window.addEventListener("message",ev=>{
   }catch(e){}
 });
 async function stSyncPlayer(){
+  if(stHlsOn){ toast("U tohoto přehrávače je čas synchronizovaný automaticky (zpoždění se měří samo)."); return; }
   if(stPlayer.t==null){ alert("Čas přehrávače se nepodařilo zjistit (funguje u YouTube). Zadej ho ručně."); return; }
   await stSyncValue(fmtHMS(stPlayer.t));
 }
