@@ -323,7 +323,7 @@ def watcher_loop():
 YT_RE = re.compile(r"^https?://([\w-]+\.)?(youtube\.com|youtu\.be)/", re.I)
 
 
-_HIDDEN_JOB_KEYS = ("cancel", "started_at", "log", "prompts", "pending_clips", "info", "videos")
+_HIDDEN_JOB_KEYS = ("_begin", "cancel", "started_at", "log", "prompts", "pending_clips", "info", "videos")
 
 
 def app_version():
@@ -513,6 +513,18 @@ def api_marks_only(jid):
         return jsonify(error="Úloha nenalezena."), 404
     j["marks_only"] = bool((request.json or {}).get("value"))
     return jsonify(ok=True)
+
+
+@app.post("/api/jobs/<jid>/record")
+def api_job_record(jid):
+    """Z čistého sledování streamu přepne na nahrávání (automaticky nebo ručně)."""
+    j = jobs.get(jid)
+    if not j or j.get("kind") != "live" or j["status"] != "watching" or not j.get("_begin"):
+        return jsonify(error="Tohle sledování už nejde přepnout na nahrávání."), 400
+    j["manual"] = (request.get_json(silent=True) or {}).get("live_mode") == "manual"
+    j.update(status="running", stage="Připojuji se ke streamu", pct=0)
+    j.pop("_begin")()
+    return jsonify(_public_job(j))
 
 
 @app.post("/api/jobs/<jid>/stop")
@@ -879,22 +891,21 @@ def embed_url(url, vid=None):
     return None
 
 
-def start_live(url, layout=None, manual=False):
+def start_live(url, layout=None, manual=False, record=True):
     """Spustí nahrávání živého streamu. Automaticky: hotové části se samy zpracují. Ručně: stream se jen nahrává a klipy se zadávají časem."""
     import live
     info = live.probe(url)
     sess = uuid.uuid4().hex[:6]
     job = add_job(url, title=f"Živě: {info['title']}", source="živě", start=False, kind="live", layout=layout)
-    job.update(status="running", stage="Připojuji se ke streamu", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
+    job.update(status="running" if record else "watching", stage="Připojuji se ke streamu" if record else "Jen sledování, nic se nenahrává", pct=0, parts=0, marks=[], ranges=[], marks_only=False, t0=None,
                manual=manual, pieces=[], pending=[], finished=False, embed=embed_url(url, info.get("id")),
                clock0=(info.get("start_ts") if isinstance(info.get("start_ts"), (int, float)) and 0 < time.time() - info["start_ts"] < 86400 * 2 else None))
     job["clock_mode"] = "auto" if job["clock0"] else "recording"
-    chunk_s = 300 if manual else max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
     live_dir = DATA / "live"
 
     def on_part(path, idx, started):
         now = time.time()
-        if manual:                       # ruční režim: část se jen uschová, klipy vznikají podle zadaných časů
+        if job["manual"]:                # ruční režim: část se jen uschová, klipy vznikají podle zadaných časů
             job["pieces"].append({"path": str(path), "start": started, "end": now})
             job["parts"] = idx
             threading.Thread(target=dispatch_manual, args=(job, info["title"], sess), daemon=True).start()
@@ -916,21 +927,28 @@ def start_live(url, layout=None, manual=False):
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 
     def run():
+        chunk_s = 300 if job["manual"] else max(5, min(120, int(load_settings().get("live_chunk_min") or 30))) * 60
         try:
             live.record(url, live_dir, sess, chunk_s, on_part, lambda: bool(job.get("cancel")),
                         lambda t, p=None: (job.update(t0=job["t0"] or time.time()) if t.startswith("Nahrávám") else None,
                                            job.update(stage=t, **({'pct': p} if p is not None else {}))), log=lambda m: job["log"].append(str(m)))
             job["finished"] = True
-            if manual:
+            if job["manual"]:
                 dispatch_manual(job, info["title"], sess)
             job.update(status="done", pct=100,
-                       stage=(f"Stream skončil, nahráno částí: {len(job['pieces'])}. Klipy jde dál zadávat časem od–do." if manual
+                       stage=(f"Stream skončil, nahráno částí: {len(job['pieces'])}. Klipy jde dál zadávat časem od–do." if job["manual"]
                               else f"Stream skončil, nahráno částí: {job.get('parts', 0)}"))
         except Exception as e:  # noqa: BLE001
             job.update(status="error", stage="Chyba", error=str(e)[:400] or type(e).__name__)
         job["cancel"] = False
 
-    threading.Thread(target=run, daemon=True).start()
+    def begin():
+        threading.Thread(target=run, daemon=True).start()
+
+    if record:
+        begin()
+    else:
+        job["_begin"] = begin        # nahrávání se spustí později tlačítkem
     return job
 
 
@@ -958,7 +976,8 @@ def api_add_job():
         if pr["live"] and section:
             return jsonify(error="Stream právě běží. Úsek zadej přímo u nahrávání v záložce Fronta."), 400
         if pr["live"]:
-            return jsonify(_public_job(start_live(url, layout, manual=body.get("live_mode") == "manual")))
+            mode = body.get("live_mode")
+            return jsonify(_public_job(start_live(url, layout, manual=mode == "manual", record=mode != "watch")))
         vod = pr.get("was_live", False)         # YouTube: skončený stream
     if LIVE_RE.match(url) and not vod:
         return jsonify(error="Stream právě neběží. Zadej odkaz, až bude živě, nebo odkaz na záznam."), 400

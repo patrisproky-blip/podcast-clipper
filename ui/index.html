@@ -183,7 +183,7 @@ a:hover{text-decoration:underline}
   <div class="addrow" style="margin-top:8px"><label for="t_layout" style="white-space:nowrap">Rozložení klipů</label>
     <select id="t_layout"><option value="">Podle nastavení</option><option value="speaker">Jeden záběr (podcast, povídání)</option><option value="stream">Stream: hra nebo automat nahoře, kamera streamera dole</option><option value="split">Dva lidé pod sebou</option></select></div>
   <div class="addrow" style="margin-top:8px"><label for="t_livemode" style="white-space:nowrap">Klipy z živého streamu</label>
-    <select id="t_livemode"><option value="auto">Vybrat automaticky</option><option value="manual">Ručně: stream se jen nahraje, klipy zadám sám během vysílání</option></select></div>
+    <select id="t_livemode"><option value="auto">Vybrat automaticky</option><option value="manual">Ručně: stream se jen nahraje, klipy zadám sám během vysílání</option><option value="watch">Jen sledovat (nic se nenahrává, žádné klipy)</option></select></div>
   <details class="rangebox"><summary>Jen určitý úsek (od–do)</summary>
     <div class="addrow" style="margin-top:8px"><input id="t_from" type="text" placeholder="Od (např. 1:23:10)" autocomplete="off"><input id="t_to" type="text" placeholder="Do (např. 1:24:05)" autocomplete="off"></div>
     <div class="hint">Vyplníš-li čas, vytvoří se jen jeden klip z tohoto úseku (až 15 minut), a stáhne se jen on, takže je to rychlé i u dlouhého záznamu. Prázdné pole = aplikace vybere momenty sama.</div>
@@ -196,8 +196,12 @@ a:hover{text-decoration:underline}
   <section id="tab-live" class="hide"></section>
   <section id="tab-queue" class="hide"></section>
   <section id="tab-stream" class="hide">
-    <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.</div>
+    <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
+      <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
     <div id="st_main" class="hide">
+      <div id="st_watchbar" class="card hide" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 220px"><b>Jen sleduješ.</b> <span class="hint">Nic se nenahrává a nevznikají klipy.</span></span>
+        <button class="primary" onclick="stRecord('auto')">⏺ Nahrávat a dělat klipy automaticky</button><button onclick="stRecord('manual')">⏺ Nahrávat a klipy zadávat ručně</button><button class="danger" onclick="stStopWatch()">Ukončit sledování</button></div>
       <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
         <div id="st_bar" class="st_bar">
           <button id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
@@ -490,6 +494,7 @@ function renderQueue(){
       ${j.status==="done"?`<div class="meta" style="margin-top:8px">Vytvořeno klipů: ${j.clips}</div>`:""}
       ${j.error?`<div class="err">${esc(j.error)}</div>`:""}
       ${j.log.length?`<details><summary>Podrobnosti</summary><pre>${esc(j.log.join("\n"))}</pre></details>`:""}
+      ${j.kind==="live"&&j.status==="watching"?`<div class="actions"><button class="small" onclick="showTab('stream')">▶ Otevřít přehrávač</button><button class="small danger" onclick="stStopWatch()">Ukončit sledování</button></div>`:""}
       ${j.kind==="live"&&j.status==="running"?`<div class="actions">${j.embed?`<button class="small" onclick="watchStream('${j.embed}')">▶ Sledovat stream zde</button>`:""}<button class="small" onclick="openExternal('${esc(j.url)}')">Otevřít v prohlížeči</button><button class="primary" onclick="markMoment('${j.id}')">⭐ Označit moment${j.mark_count?` (${j.mark_count})`:""}</button>
         ${j.manual?"":`<label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" ${j.marks_only?"checked":""} onchange="marksOnly('${j.id}',this.checked)"> Vytvářet klipy jen z mých značek</label>`}</div>
         ${j.manual?`<div class="hint"><b>Ruční režim:</b> stream se jen nahrává a nic se sám nevybírá. Klipy zadáš časem od–do nebo tlačítkem Označit moment. Každý klip vznikne do pěti minut od chvíle, kdy je úsek nahraný.</div>`:""}
@@ -627,13 +632,26 @@ function stFull(){
   if(f) f.call(b).catch(()=>{ toast("Celou obrazovku jde zapnout i tlačítkem přímo v přehrávači."); });
   else toast("Celou obrazovku jde zapnout tlačítkem přímo v přehrávači.");
 }
+async function stWatchOnly(){
+  const url=$("st_watch_url").value.trim(); if(!url) return;
+  try{ await api("/api/jobs","POST",{url,live_mode:"watch"}); $("st_watch_url").value=""; refresh(); }catch(e){ alert(e.message); }
+}
+async function stRecord(mode){
+  const j=(state.jobs||[]).find(x=>x.kind==="live"&&x.status==="watching"); if(!j) return;
+  try{ await api(`/api/jobs/${j.id}/record`,"POST",{live_mode:mode}); toast(mode==="manual"?"Nahrávám, klipy zadávej ručně":"Nahrávám a dělám klipy"); refresh(); }catch(e){ alert(e.message); }
+}
+async function stStopWatch(){
+  const j=(state.jobs||[]).find(x=>x.kind==="live"&&x.status==="watching"); if(!j) return;
+  try{ await api(`/api/jobs/${j.id}`,"DELETE"); refresh(); }catch(e){ alert(e.message); }
+}
 function renderStream(){
-  const cands=(state.jobs||[]).filter(j=>j.kind==="live"&&(j.status==="running"||(j.manual&&j.status==="done")));
-  const run=cands.find(j=>j.status==="running")||cands[0]||null;
+  const cands=(state.jobs||[]).filter(j=>j.kind==="live"&&(j.status==="running"||j.status==="watching"||(j.manual&&j.status==="done")));
+  const run=cands.find(j=>j.status==="running")||cands.find(j=>j.status==="watching")||cands[0]||null;
   $("stbadge").classList.toggle("hide",!cands.some(j=>j.status==="running"));
   if(!run){ $("st_empty").classList.remove("hide"); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
   if(run.id!==stJobId){ stJobId=run.id; try{ $("st_delay").value=localStorage.getItem("st_delay")||0; }catch(e){} }
   $("st_empty").classList.add("hide"); $("st_main").classList.remove("hide");
+  const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); document.querySelector(".st_panel").classList.toggle("hide",wo);
   if(run.rec_s!=null){ stClock={s:run.rec_s,at:performance.now()}; }
   if(run.embed && run.embed!==stFrameSrc){
     stFrameSrc=run.embed; stTw=null; stHlsStop(); $("st_twitch").innerHTML=""; $("st_video").classList.add("hide");
