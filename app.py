@@ -535,6 +535,37 @@ def api_stop_job(jid):
     return jsonify(ok=True)
 
 
+@app.get("/api/caption-preview")
+def api_caption_preview():
+    """Náhled stylu titulků na tmavém pozadí (podle hodnot ve formuláři nastavení)."""
+    import cv2
+    import numpy as np
+    import renderer
+    q = request.args
+    sc = dict(build_cfg()["subtitles"])
+    style = q.get("style", sc.get("style"))
+    sc["style"] = style if style in ("karaoke", "box", "plain", "word", "soft", "pill", "neon") else "karaoke"
+    try:
+        sc["size"] = max(30, min(140, int(q.get("size") or sc["size"])))
+        sc["words_per_line"] = max(1, min(8, int(q.get("words") or 3)))
+    except ValueError:
+        pass
+    col = re.sub(r"[^0-9a-fA-F]", "", q.get("color", ""))[:6]
+    if len(col) == 6:
+        sc["highlight_color"] = col
+    sc["uppercase"] = q.get("upper") == "1"
+    words = ["Tohle", "je", "ukázka", "titulků"][:1 if sc["style"] == "word" else sc["words_per_line"]]
+    if len(words) < sc["words_per_line"] and sc["style"] != "word":
+        words += ["a", "další", "slova", "v", "řádku"][: sc["words_per_line"] - len(words)]
+    premul, inv = renderer.render_caption([w.upper() if sc["uppercase"] else w for w in words], min(1, len(words) - 1), sc,
+                                          2 if len(words) > 3 and sc.get("emphasis", True) and sc["style"] != "word" else None)
+    h = premul.shape[0]
+    frame = np.full((h + 40, renderer.OUT_W, 3), 24, np.uint8)
+    renderer.blend_at(frame, premul, inv, 20)
+    ok, buf = cv2.imencode(".png", frame)
+    return app.response_class(buf.tobytes(), mimetype="image/png")
+
+
 @app.get("/api/report")
 def api_report():
     """Zip pro hlášení chyb: protokoly, průběh úloh a nastavení bez klíčů."""
@@ -1103,7 +1134,7 @@ def api_save_settings():
         if "uppercase" in d:
             sub["uppercase"] = bool(d["uppercase"])
         if "style" in d:
-            if d["style"] not in ("karaoke", "box", "plain", "word"):
+            if d["style"] not in ("karaoke", "box", "plain", "word", "soft", "pill", "neon"):
                 return jsonify(error="Neznámý styl titulků."), 400
             sub["style"] = d["style"]
     save_settings(s)

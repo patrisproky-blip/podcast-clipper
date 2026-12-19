@@ -97,6 +97,16 @@ details pre{white-space:pre-wrap;margin:6px 0 0;font:12px/1.5 ui-monospace,"SF M
 .row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .field{margin-bottom:14px}
 label{display:block;font-size:13px;font-weight:500;margin-bottom:6px}
+details.sg{margin-bottom:14px;padding:0}
+details.sg>summary{cursor:pointer;list-style:none;padding:16px 20px;display:flex;flex-direction:column;gap:2px;font-weight:600}
+details.sg>summary::-webkit-details-marker{display:none}
+details.sg>summary::after{content:"›";position:absolute;right:22px;transition:transform .15s;font-size:20px;color:var(--muted)}
+details.sg{position:relative}details.sg[open]>summary::after{transform:rotate(90deg)}
+details.sg>summary span{font-size:16px;color:var(--text)}
+details.sg>summary small{font-weight:400;color:var(--muted);font-size:12.5px}
+details.sg .sgbody{padding:2px 20px 20px;border-top:1px solid var(--line)}
+details.sg .sgbody>.field:first-child,details.sg .sgbody>.row:first-child{margin-top:16px}
+.savebar{position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,var(--bg) 40%)}
 h2.sec{font:600 13px var(--body);color:var(--muted);margin:26px 0 12px;padding-top:20px;border-top:1px solid var(--line)}
 h2.sec:first-child{margin-top:0;padding-top:0;border:none}
 .chk{display:flex;gap:10px;align-items:center;font-weight:400;cursor:pointer}
@@ -237,8 +247,7 @@ a:hover{text-decoration:underline}
   </section>
 
   <section id="tab-settings" class="hide">
-    <div class="card">
-      <h2 class="sec">Výběr momentů</h2>
+    <details class="card sg" open><summary><span>Výběr momentů</span><small>Jak se vybírají klipy a klíče k tomu</small></summary><div class="sgbody">
       <div class="field">
         <label for="s_selection_mode">Jak se vybírají nejlepší momenty</label>
         <select id="s_selection_mode">
@@ -266,46 +275,8 @@ a:hover{text-decoration:underline}
         <label for="s_gemini">Klíč Google Gemini (zdarma)</label>
         <input id="s_gemini" type="password" placeholder="klíč z aistudio.google.com/apikey" autocomplete="off">
         <div class="hint" id="gemhint">Zdarma: na aistudio.google.com/apikey se přihlásíte účtem Google a kliknete na „Create API key“. Bezplatná kvóta je omezená a Google v ní smí texty používat ke zlepšování svých služeb. Když Gemini nefunguje, aplikace vybere momenty sama v počítači.</div>
-      </div>
-
-      <h2 class="sec">Hlášení chyby</h2>
-      <div class="field"><div class="hint">Když se něco pokazí, stáhněte soubor s protokolem (bez hesel a klíčů) a pošlete ho do chatu.</div>
-        <div class="actions"><a href="/api/report" download><button class="small">Stáhnout hlášení chyby</button></a></div></div>
-
-      <h2 class="sec">Nahrávání na YouTube</h2>
-      <div class="field" id="yt_setup">
-        <div class="hint" id="yt_status"></div>
-        <div id="yt_steps">
-          <div class="hint">1) Na console.cloud.google.com vytvořte projekt a zapněte „YouTube Data API v3“. 2) V části Přihlašovací údaje vytvořte „ID klienta OAuth“ typu Aplikace pro počítač a stáhněte JSON. 3) V části „Obrazovka souhlasu“ přidejte svůj e-mail mezi testovací uživatele a stav aplikace přepněte na „Publikováno“ (jinak přihlášení po 7 dnech vyprší). 4) Obsah souboru vložte sem:</div>
-          <textarea id="yt_json" rows="4" placeholder='{"installed":{"client_id":"…","client_secret":"…"}}'></textarea>
-          <div class="actions"><button class="small" onclick="ytSaveClient()">Uložit</button></div>
-        </div>
-        <div class="actions" id="yt_actions">
-          <button class="small primary" onclick="ytConnect()">Přihlásit se účtem Google</button>
-          <button class="small danger" onclick="ytDisconnect()">Odpojit</button>
-        </div>
-      </div>
-      <div class="field"><label for="s_yt_when">Naplánovat zveřejnění (nepovinné)</label>
-        <input id="s_yt_when" type="datetime-local">
-        <div class="hint">Prázdné = platí viditelnost níže. Vyplněné = video se nahraje jako soukromé a YouTube ho samo zveřejní v daný čas, počítač může být vypnutý.</div>
-        <label for="s_yt_gap" style="margin-top:8px">Rozestup mezi klipy (hodiny)</label>
-        <input id="s_yt_gap" type="number" min="0" value="24">
-        <div class="hint">Po každém nahrání se čas posune o tento rozestup, takže další klip vyjde později. 0 = všechny ve stejný čas.</div></div>
-      <div class="field"><label for="s_yt_privacy">Viditelnost nahraných videí</label>
-        <select id="s_yt_privacy"><option value="private">Soukromé</option><option value="unlisted">Neveřejné</option><option value="public">Veřejné</option></select>
-        <div class="hint">Dokud Google projekt neschválí, YouTube nahraná videa stejně nastaví jako soukromá. Přepnete je pak ručně na kanálu.</div></div>
-
-      <h2 class="sec">Přepis řeči</h2>
-      <div class="row">
-        <div class="field"><label for="s_language">Jazyk podcastu</label>
-          <select id="s_language"><option value="cs">Čeština</option><option value="sk">Slovenština</option><option value="en">Angličtina</option><option value="de">Němčina</option><option value="pl">Polština</option><option value="auto">Automaticky</option></select></div>
-        <div class="field"><label for="s_whisper_model">Přesnost přepisu</label>
-          <select id="s_whisper_model"><option value="auto">Automaticky podle výkonu a délky videa (doporučeno)</option><option value="turbo">Velmi vysoká (turbo)</option><option value="medium">Vysoká (medium)</option><option value="small">Střední (small) – rychlé na běžném PC</option><option value="base">Nízká (base)</option><option value="large-v3">Nejvyšší (large-v3) – velmi pomalé bez grafické karty</option></select>
-          <div class="hint">Automatika vybere nejpřesnější model, který se podle vašeho procesoru stihne v limitu níže. Po prvním přepisu si změří skutečnou rychlost.</div></div>
-        <div class="field" id="maxtrfield"><label for="s_max_tr">Nejdelší přijatelný přepis (minuty)</label><input id="s_max_tr" type="number" min="5" max="600"><div class="hint">Platí pro automatiku. Větší číslo znamená přesnější model u dlouhých videí.</div></div>
-      </div>
-
-      <h2 class="sec">Klipy</h2>
+      </div></div></details>
+    <details class="card sg"><summary><span>Klipy</span><small>Počet, délka, rozložení, složka</small></summary><div class="sgbody">
       <div class="row">
         <div class="field"><label for="s_clips_per_video">Počet klipů z jednoho dílu</label><input id="s_clips_per_video" type="number" min="1" max="20"></div>
         <div class="field"><label for="s_check_interval_min">Kontrola kanálů (minuty)</label><input id="s_check_interval_min" type="number" min="5"></div>
@@ -329,9 +300,8 @@ a:hover{text-decoration:underline}
         <div style="display:flex;gap:8px"><input id="s_outdir" type="text" placeholder="D:\Videa\Klipy" style="flex:1"><button class="small" onclick="pickFolder()">Vybrat složku…</button><button class="small" onclick="$('s_outdir').value=''">Výchozí</button></div>
         <div class="hint">Nové klipy půjdou sem. Klipy vytvořené dřív zůstanou ve staré složce a v záložce Klipy se nezobrazí. Změna se projeví po uložení nastavení.</div>
       </div>
-      <label class="chk"><input id="s_keep_source" type="checkbox"> Ponechat stažené původní video (zabírá místo)</label>
-
-      <h2 class="sec">Titulky</h2>
+      <label class="chk"><input id="s_keep_source" type="checkbox"> Ponechat stažené původní video (zabírá místo)</label></div></details>
+    <details class="card sg" open><summary><span>Titulky</span><small>Styl, velikost, barva, umístění</small></summary><div class="sgbody">
       <div class="row">
         <div class="field"><label for="s_size">Velikost</label><input id="s_size" type="number" min="30" max="140"></div>
         <div class="field"><label for="s_color">Barva zvýrazněného slova</label><input id="s_color" type="text" placeholder="FFD400"></div>
@@ -339,14 +309,48 @@ a:hover{text-decoration:underline}
         <div class="field"><label for="s_subpos">Kde jsou titulky</label>
           <select id="s_subpos"><option value="below">Pod videem (v černém pruhu, nic nezakrývají)</option><option value="over">Přes obraz</option></select></div>
         <div class="field"><label for="s_style">Styl titulků</label>
-          <select id="s_style"><option value="karaoke">Zvýrazněné slovo</option><option value="box">Na tmavém podkladu</option><option value="plain">Bez zvýraznění</option><option value="word">Jedno velké slovo</option></select></div>
+          <select id="s_style"><option value="karaoke">Zvýrazněné slovo</option><option value="box">Na tmavém podkladu</option><option value="plain">Bez zvýraznění</option><option value="word">Jedno velké slovo</option><option value="soft">Jemný stín (bez obrysu)</option><option value="pill">Štítek na aktivním slově</option><option value="neon">Světélkující slovo</option></select></div>
       </div>
+      <img id="s_subprev" alt="Náhled titulků" style="width:100%;max-width:540px;border-radius:12px;margin:6px 0 12px;display:block">
       <label class="chk"><input id="s_upper" type="checkbox"> Velká písmena</label>
       <label class="chk"><input id="s_emph" type="checkbox"> Zvýraznit klíčová slova jinou barvou</label>
       <label class="chk"><input id="s_hook" type="checkbox"> Na začátku klipu ukázat úvodní větu nahoře</label>
-
-      <div class="actions" style="margin-top:22px"><button class="primary" onclick="saveSettings()">Uložit nastavení</button></div>
-    </div>
+</div></details>
+    <details class="card sg"><summary><span>Přepis řeči</span><small>Jazyk a přesnost</small></summary><div class="sgbody">
+      <div class="row">
+        <div class="field"><label for="s_language">Jazyk podcastu</label>
+          <select id="s_language"><option value="cs">Čeština</option><option value="sk">Slovenština</option><option value="en">Angličtina</option><option value="de">Němčina</option><option value="pl">Polština</option><option value="auto">Automaticky</option></select></div>
+        <div class="field"><label for="s_whisper_model">Přesnost přepisu</label>
+          <select id="s_whisper_model"><option value="auto">Automaticky podle výkonu a délky videa (doporučeno)</option><option value="turbo">Velmi vysoká (turbo)</option><option value="medium">Vysoká (medium)</option><option value="small">Střední (small) – rychlé na běžném PC</option><option value="base">Nízká (base)</option><option value="large-v3">Nejvyšší (large-v3) – velmi pomalé bez grafické karty</option></select>
+          <div class="hint">Automatika vybere nejpřesnější model, který se podle vašeho procesoru stihne v limitu níže. Po prvním přepisu si změří skutečnou rychlost.</div></div>
+        <div class="field" id="maxtrfield"><label for="s_max_tr">Nejdelší přijatelný přepis (minuty)</label><input id="s_max_tr" type="number" min="5" max="600"><div class="hint">Platí pro automatiku. Větší číslo znamená přesnější model u dlouhých videí.</div></div>
+      </div></div></details>
+    <details class="card sg"><summary><span>Nahrávání na YouTube</span><small>Propojení, plánování, viditelnost</small></summary><div class="sgbody">
+      <div class="field" id="yt_setup">
+        <div class="hint" id="yt_status"></div>
+        <div id="yt_steps">
+          <div class="hint">1) Na console.cloud.google.com vytvořte projekt a zapněte „YouTube Data API v3“. 2) V části Přihlašovací údaje vytvořte „ID klienta OAuth“ typu Aplikace pro počítač a stáhněte JSON. 3) V části „Obrazovka souhlasu“ přidejte svůj e-mail mezi testovací uživatele a stav aplikace přepněte na „Publikováno“ (jinak přihlášení po 7 dnech vyprší). 4) Obsah souboru vložte sem:</div>
+          <textarea id="yt_json" rows="4" placeholder='{"installed":{"client_id":"…","client_secret":"…"}}'></textarea>
+          <div class="actions"><button class="small" onclick="ytSaveClient()">Uložit</button></div>
+        </div>
+        <div class="actions" id="yt_actions">
+          <button class="small primary" onclick="ytConnect()">Přihlásit se účtem Google</button>
+          <button class="small danger" onclick="ytDisconnect()">Odpojit</button>
+        </div>
+      </div>
+      <div class="field"><label for="s_yt_when">Naplánovat zveřejnění (nepovinné)</label>
+        <input id="s_yt_when" type="datetime-local">
+        <div class="hint">Prázdné = platí viditelnost níže. Vyplněné = video se nahraje jako soukromé a YouTube ho samo zveřejní v daný čas, počítač může být vypnutý.</div>
+        <label for="s_yt_gap" style="margin-top:8px">Rozestup mezi klipy (hodiny)</label>
+        <input id="s_yt_gap" type="number" min="0" value="24">
+        <div class="hint">Po každém nahrání se čas posune o tento rozestup, takže další klip vyjde později. 0 = všechny ve stejný čas.</div></div>
+      <div class="field"><label for="s_yt_privacy">Viditelnost nahraných videí</label>
+        <select id="s_yt_privacy"><option value="private">Soukromé</option><option value="unlisted">Neveřejné</option><option value="public">Veřejné</option></select>
+        <div class="hint">Dokud Google projekt neschválí, YouTube nahraná videa stejně nastaví jako soukromá. Přepnete je pak ručně na kanálu.</div></div></div></details>
+    <details class="card sg"><summary><span>Hlášení chyby</span><small>Soubor s protokolem pro řešení problémů</small></summary><div class="sgbody">
+      <div class="field"><div class="hint">Když se něco pokazí, stáhněte soubor s protokolem (bez hesel a klíčů) a pošlete ho do chatu.</div>
+        <div class="actions"><a href="/api/report" download><button class="small">Stáhnout hlášení chyby</button></a></div></div></div></details>
+    <div class="savebar"><button class="primary" onclick="saveSettings()">Uložit nastavení</button></div>
   </section>
 
 </main>
@@ -834,8 +838,13 @@ function fillSettings(force){
   $("gemhint").dataset.has=state.has_gemini_key?"1":""; if(state.has_gemini_key) $("s_gemini").placeholder="klíč je uložený (vyplňte jen pro změnu)";
   $("yt_status").textContent = state.yt_connected ? "YouTube je propojený." : state.yt_client ? "Přístup uložen. Teď se přihlaste účtem Google." : "YouTube zatím není propojený.";
   $("yt_steps").classList.toggle("hide",!!state.yt_client); $("yt_actions").classList.toggle("hide",!state.yt_client);
-  settingsLoaded=true;
+  settingsLoaded=true; subPrev();
 }
+function subPrev(){
+  const q=new URLSearchParams({style:$("s_style").value,size:$("s_size").value,color:$("s_color").value,words:$("s_words").value,upper:$("s_upper").checked?1:0});
+  $("s_subprev").src="/api/caption-preview?"+q;
+}
+['s_style','s_size','s_color','s_words','s_upper'].forEach(id=>$(id).addEventListener("change",subPrev));
 async function saveSettings(){
   const body={
     selection_mode:$("s_selection_mode").value, clip_style:$("s_clip_style").value, layout_mode:$("s_layout_mode").value, subtitle_position:$("s_subpos").value, encoder:$("s_encoder").value, live_chunk_min:$("s_live_chunk").value, stream_cam_corner:$("s_cam_corner").value, stream_cam_size:$("s_cam_size").value, language:$("s_language").value, whisper_model:$("s_whisper_model").value, max_transcribe_minutes:$("s_max_tr").value,
