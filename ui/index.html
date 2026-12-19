@@ -135,6 +135,7 @@ a:hover{text-decoration:underline}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #st_main{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:18px;align-items:start}
+#st_ctrls.st_off{display:block!important;opacity:.4;pointer-events:none;filter:grayscale(1)}
 #st_box{position:relative}
 .st_bar{position:absolute;left:0;right:0;bottom:0;display:flex;gap:10px;align-items:center;padding:34px 14px 10px;background:linear-gradient(transparent,rgba(0,0,0,.75));color:#fff;opacity:0;transition:opacity .2s;z-index:3;pointer-events:none}
 #st_box.ctl .st_bar{opacity:1;pointer-events:auto}
@@ -200,8 +201,6 @@ a:hover{text-decoration:underline}
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
       <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
     <div id="st_main" class="hide">
-      <div id="st_watchbar" class="card hide" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 220px"><b>Jen sleduješ.</b> <span class="hint">Nic se nenahrává a nevznikají klipy.</span></span>
-        <button class="primary" onclick="stRecord('auto')">⏺ Nahrávat a dělat klipy automaticky</button><button onclick="stRecord('manual')">⏺ Nahrávat a klipy zadávat ručně</button><button class="danger" onclick="stStopWatch()">Ukončit sledování</button></div>
       <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
         <div id="st_bar" class="st_bar">
           <button id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
@@ -213,6 +212,9 @@ a:hover{text-decoration:underline}
 </div>
         <div class="hint" id="st_note"></div></div>
       <div class="st_panel">
+        <div id="st_watchbar" class="card hide" style="padding:14px;display:flex;flex-direction:column;gap:8px"><div><b>Jen sleduješ.</b> <span class="hint">Nic se nenahrává a nevznikají klipy.</span></div>
+        <button class="primary" onclick="stRecord('auto')">⏺ Nahrávat a dělat klipy automaticky</button><button onclick="stRecord('manual')">⏺ Nahrávat a klipy zadávat ručně</button><button class="danger" onclick="stStopWatch()">Ukončit sledování</button></div>
+        <div id="st_ctrls" style="display:contents">
         <div class="card" style="padding:14px">
           <div style="font-size:13px">Čas na stránce: <b id="st_clock" style="font-size:20px">0:00:00</b> <span id="st_mode" class="hint"></span></div>
           <div style="font-size:13px;margin-top:4px">Čas přehrávače: <b id="st_ptime">nezjištěn</b></div>
@@ -237,6 +239,7 @@ a:hover{text-decoration:underline}
         <div class="actions" style="margin-top:10px"><button class="small" onclick="openExternal(stJob()&&stJob().url)">Otevřít v prohlížeči</button><button class="small danger" id="st_stop" onclick="stStop()">Ukončit nahrávání</button></div>
       </div>
     </div>
+      </div>
   </section>
 
   <section id="tab-storage" class="hide">
@@ -651,7 +654,7 @@ function renderStream(){
   if(!run){ $("st_empty").classList.remove("hide"); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
   if(run.id!==stJobId){ stJobId=run.id; try{ $("st_delay").value=localStorage.getItem("st_delay")||0; }catch(e){} }
   $("st_empty").classList.add("hide"); $("st_main").classList.remove("hide");
-  const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); document.querySelector(".st_panel").classList.toggle("hide",wo);
+  const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); $("st_ctrls").classList.toggle("st_off",wo);
   if(run.rec_s!=null){ stClock={s:run.rec_s,at:performance.now()}; }
   if(run.embed && run.embed!==stFrameSrc){
     stFrameSrc=run.embed; stTw=null; stHlsStop(); $("st_twitch").innerHTML=""; $("st_video").classList.add("hide");
