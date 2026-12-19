@@ -248,7 +248,7 @@ def _crop(frame, cx, cw):
 def _resize_sharp(img, w, h):
     """Zvětšení/zmenšení s jemným doostřením (výřez z 16:9 se zvětšuje a bez doostření je měkký)."""
     up = w / max(1, img.shape[1])
-    out = cv2.resize(img, (w, h), interpolation=cv2.INTER_LANCZOS4 if up > 1 else cv2.INTER_AREA)
+    out = cv2.resize(img, (w, h), interpolation=cv2.INTER_CUBIC if up > 1 else cv2.INTER_AREA)
     if up > 1.15:
         out = cv2.addWeighted(out, 1.35, cv2.GaussianBlur(out, (0, 0), 1.0), -0.35, 0)
     return out
