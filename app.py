@@ -43,7 +43,7 @@ app = Flask(__name__)
 # ----------------------------------------------------------------- nastavení
 
 INT_KEYS = ("clips_per_video", "min_clip_seconds", "max_clip_seconds", "check_interval_min", "stream_cam_size", "max_transcribe_minutes", "live_chunk_min")
-STR_KEYS = ("language", "whisper_model", "whisper_device", "selection_mode", "clip_style", "layout_mode", "stream_cam_corner", "encoder", "subtitle_position")
+STR_KEYS = ("language", "whisper_model", "whisper_device", "selection_mode", "clip_style", "layout_mode", "stream_cam_corner", "encoder")
 
 
 def load_settings():
@@ -87,8 +87,6 @@ def build_cfg():
         cfg["selection_mode"] = "manual"
     if cfg.get("clip_style") not in ("general", "stream"):
         cfg["clip_style"] = "general"
-    if cfg.get("subtitle_position") not in ("below", "over"):
-        cfg["subtitle_position"] = "below"
     if cfg.get("encoder") not in ("auto", "cpu", "gpu"):
         cfg["encoder"] = "cpu"
     if cfg.get("layout_mode") not in ("split", "speaker", "stream"):
@@ -535,33 +533,101 @@ def api_stop_job(jid):
     return jsonify(ok=True)
 
 
+cap_jobs = {}      # "vid/soubor" -> {"status", "pct", "error"}
+_cap_lock = threading.Lock()
+
+
+def _caption_style(src):
+    sc = dict(build_cfg()["subtitles"])
+    style = src.get("style", sc.get("style"))
+    sc["style"] = style if style in ("karaoke", "box", "plain", "word", "soft", "pill", "neon") else "karaoke"
+    try:
+        sc["size"] = max(30, min(140, int(src.get("size") or sc["size"])))
+        sc["words_per_line"] = max(1, min(8, int(src.get("words") or sc["words_per_line"])))
+    except (TypeError, ValueError):
+        pass
+    col = re.sub(r"[^0-9a-fA-F]", "", str(src.get("color") or ""))[:6]
+    if len(col) == 6:
+        sc["highlight_color"] = col
+    if "upper" in src:
+        sc["uppercase"] = str(src.get("upper")) in ("1", "true", "True")
+    return sc
+
+
+@app.post("/api/captions/apply")
+def api_captions_apply():
+    """Vypálí titulky do kopie klipu na vybrané svislé poloze."""
+    data = request.get_json(silent=True) or {}
+    vid, fname = str(data.get("vid", "")), str(data.get("file", ""))
+    folder = (Path(build_cfg()["output_dir"]).resolve() / vid)
+    path = (folder / fname).resolve()
+    if not re.fullmatch(r"[\w-]+", vid) or folder not in path.parents or not path.is_file():
+        return jsonify(error="Klip se nenašel."), 404
+    meta_path = folder / "clips.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    clip = next((c for c in meta.get("clips", []) if c.get("file") == fname), None)
+    if not clip or not clip.get("cwords"):
+        return jsonify(error="Tenhle klip vznikl ve starší verzi a nemá uložená slova, titulky jde přidat jen u nových klipů."), 400
+    try:
+        y = max(0.0, min(1.0, float(data.get("y", 0.8))))
+    except (TypeError, ValueError):
+        y = 0.8
+    sc = _caption_style(data)
+    key = f"{vid}/{fname}"
+    if cap_jobs.get(key, {}).get("status") == "running":
+        return jsonify(error="Titulky se už vytvářejí."), 409
+    out_name = path.stem + "-titulky.mp4"
+    cap_jobs[key] = {"status": "running", "pct": 0}
+    encoder = build_cfg().get("encoder", "cpu")
+
+    def run():
+        import renderer
+        try:
+            renderer.burn_captions(path, clip["cwords"], sc, y, folder / out_name, encoder,
+                                   lambda f: cap_jobs[key].update(pct=int(f * 100)))
+            with _cap_lock:
+                m = json.loads(meta_path.read_text(encoding="utf-8"))
+                for c in m.get("clips", []):
+                    if c.get("file") == fname:
+                        c["file_cap"] = out_name
+                meta_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+            cap_jobs[key] = {"status": "done", "pct": 100, "file": out_name}
+        except Exception as e:  # noqa: BLE001
+            cap_jobs[key] = {"status": "error", "error": str(e)[:300]}
+
+    threading.Thread(target=run, daemon=True).start()
+    return jsonify(ok=True)
+
+
+@app.get("/api/captions/status")
+def api_captions_status():
+    return jsonify(cap_jobs.get(f"{request.args.get('vid', '')}/{request.args.get('file', '')}") or {"status": "none"})
+
+
 @app.get("/api/caption-preview")
 def api_caption_preview():
-    """Náhled stylu titulků na tmavém pozadí (podle hodnot ve formuláři nastavení)."""
+    """Náhled stylu titulků. transparent=1: průhledné pozadí (pro vložení přes video), jinak tmavé pozadí."""
     import cv2
     import numpy as np
     import renderer
     q = request.args
-    sc = dict(build_cfg()["subtitles"])
-    style = q.get("style", sc.get("style"))
-    sc["style"] = style if style in ("karaoke", "box", "plain", "word", "soft", "pill", "neon") else "karaoke"
-    try:
-        sc["size"] = max(30, min(140, int(q.get("size") or sc["size"])))
-        sc["words_per_line"] = max(1, min(8, int(q.get("words") or 3)))
-    except ValueError:
-        pass
-    col = re.sub(r"[^0-9a-fA-F]", "", q.get("color", ""))[:6]
-    if len(col) == 6:
-        sc["highlight_color"] = col
-    sc["uppercase"] = q.get("upper") == "1"
-    words = ["Tohle", "je", "ukázka", "titulků"][:1 if sc["style"] == "word" else sc["words_per_line"]]
-    if len(words) < sc["words_per_line"] and sc["style"] != "word":
-        words += ["a", "další", "slova", "v", "řádku"][: sc["words_per_line"] - len(words)]
+    sc = _caption_style(q)
+    n = 1 if sc["style"] == "word" else sc["words_per_line"]
+    words = (["Tohle", "je", "ukázka", "titulků", "a", "další", "slova"] + ["…"] * 8)[:n]
     premul, inv = renderer.render_caption([w.upper() if sc["uppercase"] else w for w in words], min(1, len(words) - 1), sc,
                                           2 if len(words) > 3 and sc.get("emphasis", True) and sc["style"] != "word" else None)
     h = premul.shape[0]
-    frame = np.full((h + 40, renderer.OUT_W, 3), 24, np.uint8)
-    renderer.blend_at(frame, premul, inv, 20)
+    if q.get("transparent") == "1":
+        alpha = (255 - inv.astype(np.int32)).clip(0, 255)
+        rgb = np.where(alpha > 0, premul.astype(np.int32) // np.maximum(alpha, 1), 0).clip(0, 255).astype(np.uint8)
+        frame = np.zeros((h, renderer.OUT_W, 4), np.uint8)
+        x0 = (renderer.OUT_W - premul.shape[1]) // 2
+        sl = slice(max(0, x0), max(0, x0) + min(premul.shape[1], renderer.OUT_W))
+        frame[:, sl, :3] = rgb[:, : sl.stop - sl.start]
+        frame[:, sl, 3] = alpha[:, : sl.stop - sl.start, 0].astype(np.uint8)
+    else:
+        frame = np.full((h + 40, renderer.OUT_W, 3), 24, np.uint8)
+        renderer.blend_at(frame, premul, inv, 20)
     ok, buf = cv2.imencode(".png", frame)
     return app.response_class(buf.tobytes(), mimetype="image/png")
 
@@ -1318,7 +1384,7 @@ def api_yt_upload():
     if not re.fullmatch(r"[\w-]+", vid) or folder not in path.parents or not path.is_file():
         abort(404)
     meta = json.loads((folder / "clips.json").read_text(encoding="utf-8"))
-    clip = next((c for c in meta.get("clips", []) if c.get("file") == fname), {})
+    clip = next((c for c in meta.get("clips", []) if fname in (c.get("file"), c.get("file_cap"))), {})
     title = (clip.get("title") or fname).strip()
     if "#shorts" not in title.lower():
         title = title[:90].rstrip() + " #shorts"
@@ -1392,7 +1458,7 @@ def api_yt_bulk():
         if yt_uploads.get(key, {}).get("status") in ("running", "queued", "done"):
             continue
         meta = json.loads((folder / "clips.json").read_text(encoding="utf-8"))
-        clip = next((c for c in meta.get("clips", []) if c.get("file") == fname), {})
+        clip = next((c for c in meta.get("clips", []) if fname in (c.get("file"), c.get("file_cap"))), {})
         if clip.get("lang") == "en" or str(clip.get("title", "")).rstrip().endswith("(EN)"):
             continue          # anglické verze se jen stahují, nahráváš je ručně
         title = (clip.get("title") or fname).strip()

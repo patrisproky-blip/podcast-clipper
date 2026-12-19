@@ -254,14 +254,6 @@ def _resize_sharp(img, w, h):
     return out
 
 
-BAND_H = 480   # pruh pod videem, ve kterém jsou titulky (video je pak 1080×1440)
-
-
-def video_height(cfg):
-    """Výška obrazu videa uvnitř klipu: s titulky pod videem je obraz nižší a dole zbývá černý pruh."""
-    return OUT_H - BAND_H if cfg.get("subtitle_position", "below") == "below" else OUT_H
-
-
 def _compose(frame, layout, centers, vh=OUT_H):
     H, W = frame.shape[:2]
     if layout == "single":
@@ -518,9 +510,6 @@ def blend_hook(frame, premul, inv_alpha, fade=1.0):
 
 def blend_caption(frame, premul, inv_alpha, layout, vh=OUT_H):
     h = premul.shape[0]
-    if vh < OUT_H:                                   # titulky ve vlastním pruhu pod videem
-        blend_at(frame, premul, inv_alpha, vh + (OUT_H - vh) // 2 - h // 2)
-        return
     if layout == "stream":
         y0 = STREAM_SPLIT - h // 2
     else:
@@ -566,8 +555,6 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
             track = build_tracks(times, faces_per, W, layout)
         cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
-        states = build_caption_states(words, clip["start"], clip["end"], cfg["subtitles"])
-        starts = [s[0] for s in states]
         hook_img = None
         if cfg["subtitles"].get("hook_overlay", False) and str(clip.get("hook") or "").strip():
             try:
@@ -576,7 +563,7 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
                 hook_img = None
         HOOK_S = 2.8
 
-        vh = video_height(cfg)
+        vh = OUT_H
         cmd = [
             ffmpeg_path(), "-y", "-loglevel", "error",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}", "-r", f"{fps:.5f}", "-i", "-",
@@ -590,7 +577,6 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
         errlog = open(tmp / "ffmpeg.log", "w+", encoding="utf-8", errors="replace")
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=errlog, **hidden_subprocess_kwargs())
         i = 0
-        cur_idx, cur_img = -1, None
         try:
             while True:
                 ok, frame = cap.read()
@@ -601,17 +587,7 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
                     picture = _compose_stream(frame, cfg, vh)
                 else:
                     picture = _compose(frame, layout, track(t), vh)
-                if vh < OUT_H:                      # černý pruh dole pro titulky
-                    composed = np.zeros((OUT_H, OUT_W, 3), np.uint8)
-                    composed[:vh] = picture
-                else:
-                    composed = np.ascontiguousarray(picture)
-                k = bisect.bisect_right(starts, t) - 1
-                if k >= 0 and t < states[k][1]:
-                    if k != cur_idx:
-                        cur_img = render_caption(states[k][2], states[k][3], cfg["subtitles"], states[k][4])
-                        cur_idx = k
-                    blend_caption(composed, cur_img[0], cur_img[1], layout, vh)
+                composed = np.ascontiguousarray(picture)      # titulky se přidávají až po vytvoření klipu (burn_captions)
                 if hook_img is not None and t < HOOK_S:
                     blend_hook(composed, hook_img[0], hook_img[1], min(1.0, (HOOK_S - t) / 0.4, 1.0 if t >= 0.12 else t / 0.12))
                 proc.stdin.write(composed.tobytes())
@@ -632,3 +608,63 @@ def render_clip(src, clip, words, cfg, out_path, on_progress=None):
             raise RuntimeError(f"ffmpeg selhal: {errlog.read().strip()[-300:]}")
         errlog.close()
     return layout
+
+
+def clip_words(words, clip):
+    """Slova klipu s časy od začátku klipu (uloží se, aby šly titulky přidat a změnit i později)."""
+    out = []
+    for w in words:
+        if w["start"] >= clip["start"] - 0.05 and w["end"] <= clip["end"] + 0.05:
+            out.append({"w": w["w"], "start": round(w["start"] - clip["start"], 2), "end": round(w["end"] - clip["start"], 2)})
+    return out
+
+
+def burn_captions(clean_path, cwords, sc, y_center, out_path, encoder="cpu", on_progress=None):
+    """Z klipu bez titulků vyrobí kopii s titulky. y_center je svislá poloha středu titulků (0 = nahoře, 1 = dole)."""
+    clean_path, out_path = Path(clean_path), Path(out_path)
+    cap = cv2.VideoCapture(str(clean_path))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    n_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    dur = n_frames / fps if n_frames else 1e9
+    states = build_caption_states(cwords, 0.0, dur, sc)
+    starts = [s[0] for s in states]
+    tmp_out = out_path.with_name(out_path.stem + ".part.mp4")
+    cmd = [ffmpeg_path(), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{OUT_W}x{OUT_H}",
+           "-r", f"{fps:.5f}", "-i", "-", "-i", str(clean_path), "-map", "0:v", "-map", "1:a?",
+           *video_encoder_args(encoder), "-c:a", "copy", "-shortest", "-movflags", "+faststart", str(tmp_out)]
+    errlog = tempfile.TemporaryFile()
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=errlog, **hidden_subprocess_kwargs())
+    i, cur_idx, cur_img = 0, -1, None
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if frame.shape[1] != OUT_W or frame.shape[0] != OUT_H:
+                frame = cv2.resize(frame, (OUT_W, OUT_H))
+            t = i / fps
+            k = bisect.bisect_right(starts, t) - 1
+            if k >= 0 and t < states[k][1]:
+                if k != cur_idx:
+                    cur_img = render_caption(states[k][2], states[k][3], sc, states[k][4])
+                    cur_idx = k
+                y0 = int(max(0.0, min(1.0, y_center)) * OUT_H - cur_img[0].shape[0] / 2)
+                blend_at(frame, cur_img[0], cur_img[1], y0)
+            proc.stdin.write(np.ascontiguousarray(frame).tobytes())
+            i += 1
+            if on_progress and n_frames and i % 15 == 0:
+                on_progress(min(1.0, i / n_frames))
+    except BrokenPipeError:
+        pass
+    finally:
+        cap.release()
+        try:
+            proc.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+        code = proc.wait()
+    if code != 0:
+        errlog.seek(0)
+        tmp_out.unlink(missing_ok=True)
+        raise RuntimeError(f"ffmpeg selhal: {errlog.read().decode('utf-8', 'replace').strip()[-300:]}")
+    tmp_out.replace(out_path)

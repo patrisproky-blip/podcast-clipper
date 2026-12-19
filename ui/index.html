@@ -306,8 +306,6 @@ a:hover{text-decoration:underline}
         <div class="field"><label for="s_size">Velikost</label><input id="s_size" type="number" min="30" max="140"></div>
         <div class="field"><label for="s_color">Barva zvýrazněného slova</label><input id="s_color" type="text" placeholder="FFD400"></div>
         <div class="field"><label for="s_words">Slov na řádek</label><input id="s_words" type="number" min="1" max="8"></div>
-        <div class="field"><label for="s_subpos">Kde jsou titulky</label>
-          <select id="s_subpos"><option value="below">Pod videem (v černém pruhu, nic nezakrývají)</option><option value="over">Přes obraz</option></select></div>
         <div class="field"><label for="s_style">Styl titulků</label>
           <select id="s_style"><option value="karaoke">Zvýrazněné slovo</option><option value="box">Na tmavém podkladu</option><option value="plain">Bez zvýraznění</option><option value="word">Jedno velké slovo</option><option value="soft">Jemný stín (bez obrysu)</option><option value="pill">Štítek na aktivním slově</option><option value="neon">Světélkující slovo</option></select></div>
       </div>
@@ -357,6 +355,28 @@ a:hover{text-decoration:underline}
 </div>
 <div id="toast"></div>
 
+<div id="capmodal" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
+  <div class="card" style="max-width:860px;width:100%;max-height:96vh;overflow:auto;display:flex;gap:20px;flex-wrap:wrap">
+    <div style="flex:0 0 auto">
+      <div id="cap_box" style="position:relative;height:min(70vh,640px);aspect-ratio:9/16;background:#000;border-radius:12px;overflow:hidden;touch-action:none;cursor:ns-resize">
+        <video id="cap_video" muted loop playsinline style="width:100%;height:100%;object-fit:cover;display:block"></video>
+        <img id="cap_img" alt="" style="position:absolute;left:0;width:100%;transform:translateY(-50%);pointer-events:none">
+      </div>
+      <div class="hint" style="margin-top:6px">Titulky přetáhni myší nahoru nebo dolů.</div>
+    </div>
+    <div style="flex:1 1 240px;min-width:220px">
+      <h2 class="sec" style="margin-top:0;border:none;padding:0">Titulky klipu</h2>
+      <div class="actions" style="margin:0 0 12px"><button class="small" onclick="capY(.12)">Nahoře</button><button class="small" onclick="capY(.5)">Uprostřed</button><button class="small" onclick="capY(.82)">Dole</button></div>
+      <div class="field"><label for="cap_style">Styl</label><select id="cap_style" onchange="capPrev()"></select></div>
+      <div class="field"><label for="cap_size">Velikost</label><input id="cap_size" type="number" min="30" max="140" onchange="capPrev()"></div>
+      <div class="field"><label for="cap_words">Slov na řádek</label><input id="cap_words" type="number" min="1" max="8" onchange="capPrev()"></div>
+      <div class="field"><label for="cap_color">Barva zvýrazněného slova</label><input id="cap_color" type="text" onchange="capPrev()"></div>
+      <label class="chk"><input id="cap_upper" type="checkbox" onchange="capPrev()"> Velká písmena</label>
+      <div class="hint" id="cap_msg" style="margin-top:10px"></div>
+      <div class="actions" style="margin-top:14px"><button class="primary" id="cap_go" onclick="capApply()">Vytvořit klip s titulky</button><button onclick="capClose()">Zavřít</button></div>
+    </div>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -703,6 +723,40 @@ document.addEventListener("keydown",e=>{
   else if(e.key==="Escape"&&appFs&&!document.fullscreenElement) appFull(false);
 });
 document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement&&appFs&&!$("st_box").matches(":fullscreen")){ appFs=false; $("fsbtn").textContent="⛶ Celá obrazovka (F11)"; } });
+let capV=null, capF=null, capYv=0.82, capTimer=null;
+function capOpen(v,f){
+  capV=v; capF=f; capYv=0.82;
+  const sub=(state&&state.defaults&&state.defaults.subtitles)||{};
+  $("cap_style").innerHTML=$("s_style").innerHTML; $("cap_style").value=sub.style||"karaoke";
+  $("cap_size").value=sub.size||70; $("cap_words").value=sub.words_per_line||3; $("cap_color").value=sub.highlight_color||"FFD400"; $("cap_upper").checked=!!sub.uppercase;
+  $("cap_msg").textContent=""; $("cap_go").disabled=false;
+  const vd=$("cap_video"); vd.src=`/media/${encodeURIComponent(v)}/${encodeURIComponent(f)}`; vd.play().catch(()=>{});
+  const m=$("capmodal"); m.classList.remove("hide"); m.style.display="flex";
+  capPrev(); capPlace();
+}
+function capClose(){ clearInterval(capTimer); const m=$("capmodal"); m.style.display="none"; m.classList.add("hide"); $("cap_video").pause(); $("cap_video").removeAttribute("src"); if(tab==="clips"||tab==="live") loadClips(); }
+function capPlace(){ $("cap_img").style.top=(capYv*100)+"%"; }
+function capY(y){ capYv=y; capPlace(); }
+function capQuery(){ return new URLSearchParams({style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
+function capPrev(){ $("cap_img").src="/api/caption-preview?transparent=1&"+capQuery(); }
+(function(){ const b=$("cap_box"); let down=false;
+  const mv=e=>{ const r=b.getBoundingClientRect(); capYv=Math.max(.04,Math.min(.96,(e.clientY-r.top)/r.height)); capPlace(); };
+  b.addEventListener("pointerdown",e=>{ down=true; b.setPointerCapture(e.pointerId); mv(e); });
+  b.addEventListener("pointermove",e=>{ if(down) mv(e); });
+  b.addEventListener("pointerup",()=>{ down=false; });
+})();
+async function capApply(){
+  $("cap_go").disabled=true; $("cap_msg").textContent="Vytvářím klip s titulky…";
+  try{ await api("/api/captions/apply","POST",{vid:capV,file:capF,y:capYv,style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
+  catch(e){ $("cap_msg").textContent=e.message; $("cap_go").disabled=false; return; }
+  capTimer=setInterval(async()=>{
+    try{ const r=await api(`/api/captions/status?vid=${encodeURIComponent(capV)}&file=${encodeURIComponent(capF)}`);
+      if(r.status==="running") $("cap_msg").textContent=`Vytvářím klip s titulky: ${r.pct||0} %`;
+      else if(r.status==="done"){ clearInterval(capTimer); toast("Klip s titulkami je hotový"); capClose(); }
+      else if(r.status==="error"){ clearInterval(capTimer); $("cap_msg").textContent=r.error; $("cap_go").disabled=false; }
+    }catch(e){}
+  },1000);
+}
 async function installUpdate(){
   const busy = state && state.jobs.some(j=>j.status==="running"||j.status==="queued");
   if(!confirm((busy?"Právě se zpracovává video. Po aktualizaci se rozdělaná práce obnoví od posledního uloženého místa.\n\n":"")+"Aplikace stáhne novou verzi (asi 250 MB), nainstaluje ji a sama se znovu spustí. Pokračovat?")) return;
@@ -748,9 +802,11 @@ async function loadClips(){
             <div class="hook">${esc(c.hook)}</div>
             <div class="reason">${esc(c.reason)}</div>
             <div class="actions" style="margin-top:auto">
-              <a href="/media/${esc(v.id)}/${encodeURIComponent(c.file)}?dl=1"><button class="small primary">Stáhnout</button></a>
+              <a href="/media/${esc(v.id)}/${encodeURIComponent(c.file_cap||c.file)}?dl=1"><button class="small primary">${c.file_cap?"Stáhnout s titulky":"Stáhnout"}</button></a>
+              ${c.cwords&&c.cwords.length?`<button class="small" data-v="${esc(v.id)}" data-f="${esc(c.file)}" onclick="capOpen(this.dataset.v,this.dataset.f)">${c.file_cap?"Změnit titulky":"Přidat titulky"}</button>`:""}
+              ${c.file_cap?`<a href="/media/${esc(v.id)}/${encodeURIComponent(c.file)}?dl=1"><button class="small">Stáhnout bez titulků</button></a>`:""}
               <button class="small" onclick="copyText(${esc(JSON.stringify(c.title))})">Kopírovat název</button>
-              ${state&&state.yt_connected&&!isEn(c)?`<button class="small" id="yt_${esc(v.id)}_${esc(c.file)}" onclick="ytUpload('${esc(v.id)}','${esc(c.file)}')">Nahrát na YouTube</button>`:""}
+              ${state&&state.yt_connected&&!isEn(c)?`<button class="small" id="yt_${esc(v.id)}_${esc(c.file)}" onclick="ytUpload('${esc(v.id)}','${esc(c.file_cap||c.file)}')">Nahrát na YouTube</button>`:""}
             </div>
           </div>
         </div>`).join("")}</div>
@@ -847,7 +903,7 @@ function fillSettings(force){
   $("s_max_clip_seconds").value=v("max_clip_seconds"); $("s_check_interval_min").value=s.check_interval_min ?? 60;
   $("s_keep_source").checked=!!v("keep_source"); $("s_outdir").value=(state.output_dir&&state.output_dir!==state.default_output_dir)?state.output_dir:"";
   $("s_size").value=sub.size; $("s_color").value=sub.highlight_color;
-  $("s_words").value=sub.words_per_line; $("s_style").value=sub.style||"karaoke"; $("s_subpos").value=v("subtitle_position")==="over"?"over":"below"; $("s_layout_mode").value=["split","stream"].includes(v("layout_mode"))?v("layout_mode"):"speaker"; $("s_encoder").value=v("encoder")||"cpu"; $("s_live_chunk").value=v("live_chunk_min")||30; $("s_cam_corner").value=v("stream_cam_corner")||"br"; $("s_cam_size").value=v("stream_cam_size")||26; $("camfields").classList.toggle("hide",$("s_layout_mode").value!=="stream"); $("s_upper").checked=!!sub.uppercase; $("s_emph").checked=sub.emphasis!==false; $("s_hook").checked=sub.hook_overlay!==false;
+  $("s_words").value=sub.words_per_line; $("s_style").value=sub.style||"karaoke"; $("s_layout_mode").value=["split","stream"].includes(v("layout_mode"))?v("layout_mode"):"speaker"; $("s_encoder").value=v("encoder")||"cpu"; $("s_live_chunk").value=v("live_chunk_min")||30; $("s_cam_corner").value=v("stream_cam_corner")||"br"; $("s_cam_size").value=v("stream_cam_size")||26; $("camfields").classList.toggle("hide",$("s_layout_mode").value!=="stream"); $("s_upper").checked=!!sub.uppercase; $("s_emph").checked=sub.emphasis!==false; $("s_hook").checked=sub.hook_overlay!==false;
   $("keyhint").textContent = state.has_api_key ? "Klíč je uložený. Vyplň pole jen pokud ho chceš změnit." : "Získáš ho v Anthropic Console (console.anthropic.com). Ukládá se jen na tomto počítači.";
   $("gemhint").dataset.has=state.has_gemini_key?"1":""; if(state.has_gemini_key) $("s_gemini").placeholder="klíč je uložený (vyplňte jen pro změnu)";
   $("yt_status").textContent = state.yt_connected ? "YouTube je propojený." : state.yt_client ? "Přístup uložen. Teď se přihlaste účtem Google." : "YouTube zatím není propojený.";
@@ -861,7 +917,7 @@ function subPrev(){
 ['s_style','s_size','s_color','s_words','s_upper'].forEach(id=>$(id).addEventListener("change",subPrev));
 async function saveSettings(){
   const body={
-    selection_mode:$("s_selection_mode").value, clip_style:$("s_clip_style").value, layout_mode:$("s_layout_mode").value, subtitle_position:$("s_subpos").value, encoder:$("s_encoder").value, live_chunk_min:$("s_live_chunk").value, stream_cam_corner:$("s_cam_corner").value, stream_cam_size:$("s_cam_size").value, language:$("s_language").value, whisper_model:$("s_whisper_model").value, max_transcribe_minutes:$("s_max_tr").value,
+    selection_mode:$("s_selection_mode").value, clip_style:$("s_clip_style").value, layout_mode:$("s_layout_mode").value, encoder:$("s_encoder").value, live_chunk_min:$("s_live_chunk").value, stream_cam_corner:$("s_cam_corner").value, stream_cam_size:$("s_cam_size").value, language:$("s_language").value, whisper_model:$("s_whisper_model").value, max_transcribe_minutes:$("s_max_tr").value,
     clips_per_video:$("s_clips_per_video").value, min_clip_seconds:$("s_min_clip_seconds").value,
     max_clip_seconds:$("s_max_clip_seconds").value, check_interval_min:$("s_check_interval_min").value,
     keep_source:$("s_keep_source").checked, output_dir:$("s_outdir").value.trim(),

@@ -111,6 +111,8 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
             done = sum(fracs)
             prog(65 + int(33 * done / n), f"Vytvářím klipy ({sum(1 for v in fracs if v >= 1)} z {n} hotovo): {int(100 * done / n)} %")
 
+    import renderer as renderer_mod
+
     def work(item):
         i, clip = item
         name = f"{i + 1:02d}_{slugify(clip['title'])}.mp4"
@@ -121,6 +123,7 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
             **clip,
             "file": name,
             "layout": layout,
+            "cwords": renderer_mod.clip_words(words, clip),
             **({"source_link": f"https://youtu.be/{vid}?t={int(clip['start'])}"} if info.get("url") else {}),
         }
 
