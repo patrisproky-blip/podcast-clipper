@@ -683,6 +683,84 @@ def dispatch_manual(job, title, sess):
             job["log"].append(f"Úsek {_hms(rel)} se zpracovává.")
 
 
+# ----------------------------------------------------------------- vlastní přehrávač (Kick)
+_play_cache = {}   # id úlohy -> {"url", "headers", "at", "allowed": set()}
+
+
+def _play_source(jid):
+    job = jobs.get(jid)
+    if not job or job.get("kind") != "live":
+        abort(404)
+    c = _play_cache.get(jid)
+    if not c or time.time() - c["at"] > 120:
+        import live
+        direct, headers = live._resolve(job["url"])
+        if not direct:
+            abort(404)
+        c = {"url": direct, "headers": headers or {}, "at": time.time(), "allowed": (c or {}).get("allowed", set())}
+        _play_cache[jid] = c
+    return c
+
+
+def _play_rewrite(text, base, jid, allowed):
+    import base64
+    from urllib.parse import urljoin
+
+    def wrap(u):
+        full = urljoin(base, u)
+        allowed.add(full)
+        return f"/api/play/{jid}/p?u=" + base64.urlsafe_b64encode(full.encode()).decode()
+
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            out.append(line)
+        elif line.startswith("#"):
+            out.append(re.sub(r'URI="([^"]+)"', lambda m: f'URI="{wrap(m.group(1))}"', line))
+        else:
+            out.append(wrap(line.strip()))
+    return "\n".join(out) + "\n"
+
+
+def _play_fetch(jid, url):
+    c = _play_source(jid)
+    req = urllib.request.Request(url, headers=c["headers"])
+    with urllib.request.urlopen(req, timeout=15) as r:
+        body = r.read()
+        ctype = r.headers.get("Content-Type", "application/octet-stream")
+    if body[:7] == b"#EXTM3U":
+        return _play_rewrite(body.decode("utf-8", "replace"), url, jid, c["allowed"]).encode(), "application/vnd.apple.mpegurl"
+    return body, ctype
+
+
+@app.get("/api/play/<jid>/master.m3u8")
+def api_play_master(jid):
+    c = _play_source(jid)
+    c["allowed"].add(c["url"])
+    try:
+        body, ctype = _play_fetch(jid, c["url"])
+    except Exception:  # noqa: BLE001
+        abort(502)
+    return app.response_class(body, mimetype=ctype)
+
+
+@app.get("/api/play/<jid>/p")
+def api_play_part(jid):
+    import base64
+    try:
+        url = base64.urlsafe_b64decode(request.args.get("u", "").encode()).decode()
+    except Exception:  # noqa: BLE001
+        abort(400)
+    c = _play_cache.get(jid)
+    if not c or url not in c["allowed"] or not url.startswith("http"):
+        abort(403)
+    try:
+        body, ctype = _play_fetch(jid, url)
+    except Exception:  # noqa: BLE001
+        abort(502)
+    return app.response_class(body, mimetype=ctype)
+
+
 def embed_url(url, vid=None):
     """Adresa vestavěného přehrávače (YouTube, Twitch, Kick) nebo None."""
     m = re.search(r"(?:youtu\.be/|[?&]v=|/live/|/embed/)([\w-]{11})", url)
