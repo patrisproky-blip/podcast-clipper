@@ -225,7 +225,7 @@ a:hover{text-decoration:underline}
       <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
         <div id="st_bar" class="st_bar">
           <button id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
-          <input id="st_vol" type="range" min="0" max="100" value="80" style="width:130px" oninput="stVolume(this.value)" aria-label="Hlasitost">
+          <input id="st_vol" type="range" min="0" max="200" value="80" style="width:130px" oninput="stVolume(this.value)" aria-label="Hlasitost">
           <span class="hint" id="st_vol_v" style="min-width:38px">80 %</span>
           <span style="flex:1"></span><select id="st_q" onchange="stQuality(this.value)" aria-label="Kvalita"><option value="best">Kvalita: nejvyšší</option></select>
           <button onclick="stFull()">⛶ Celá obrazovka</button>
@@ -617,7 +617,7 @@ function stHls(id,embed){
     h.on(Hls.Events.MANIFEST_PARSED,()=>{
       const q=$("st_q"); q.innerHTML='<option value="best">Kvalita: nejvyšší</option>'+h.levels.map((l,i)=>`<option value="${i}">${l.height?l.height+"p":(Math.round(l.bitrate/1000)+" kb/s")}</option>`).reverse().join("")+'<option value="auto">Automaticky</option>';
       h.currentLevel=h.levels.length-1; q.disabled=false;
-      v.volume=stVol/100; v.muted=stMuted; v.play().catch(()=>{});
+      v.volume=Math.min(1,stVol/100); v.muted=stMuted; stGain(stVol/100); v.play().catch(()=>{});
     });
     h.on(Hls.Events.ERROR,(e,d)=>{ if(d.fatal) fallback(); });
   };
@@ -635,6 +635,7 @@ function stQualInit(src){
   const ctl=src.includes("twitch.tv")||src.includes("youtube.com")||src.includes("kick.com");
   q.disabled=!ctl;
   $("st_vol").disabled=!ctl; $("st_mute").disabled=$("st_vol").disabled;
+  if(!src.includes("kick.com")) stVol=Math.min(100,stVol);
   $("st_vol").value=stVol; $("st_vol_v").textContent=stVol+" %"; stMuted=true; $("st_mute").textContent="🔇 Zapnout zvuk";
   if(stIsYT()) setTimeout(()=>stQuality("best"),4000);
 }
@@ -652,11 +653,26 @@ function stQuality(v){
 function stApplyVol(){
   try{ localStorage.setItem("st_vol",String(stVol)); }catch(e){}
   $("st_vol_v").textContent=stVol+" %";
-  if(stHlsOn){ const v=$("st_video"); v.volume=stVol/100; v.muted=stMuted||stVol===0; }
-  else if(stTw){ try{ stTw.setVolume(stVol/100); stTw.setMuted(stMuted||stVol===0); }catch(e){} }
-  else if(stIsYT()){ stYT("setVolume",[stVol]); stYT(stMuted||stVol===0?"mute":"unMute"); }
+  if(stHlsOn){ const v=$("st_video"); v.volume=Math.min(1,stVol/100); v.muted=stMuted||stVol===0; stGain(stVol/100); }
+  else if(stTw){ try{ stTw.setVolume(Math.min(1,stVol/100)); stTw.setMuted(stMuted||stVol===0); }catch(e){} }
+  else if(stIsYT()){ stYT("setVolume",[Math.min(100,stVol)]); stYT(stMuted||stVol===0?"mute":"unMute"); }
 }
-function stVolume(v){ stVol=+v; if(stVol>0) stMuted=false; $("st_mute").textContent=stMuted?"🔇 Zapnout zvuk":"🔊 Ztlumit"; stApplyVol(); }
+let stAC=null, stGainNode=null;
+function stGain(g){      // zesílení nad 100 % přes Web Audio (jen ve vlastním přehrávači, kde je zvuk ze stejného původu)
+  try{
+    if(g<=1&&!stGainNode) return;
+    if(!stGainNode){ stAC=new (window.AudioContext||window.webkitAudioContext)(); const src=stAC.createMediaElementSource($("st_video")); stGainNode=stAC.createGain(); src.connect(stGainNode); stGainNode.connect(stAC.destination); }
+    if(stAC.state==="suspended") stAC.resume();
+    stGainNode.gain.value=Math.max(1,g);
+  }catch(e){}
+}
+function stForceOwn(){      // YouTube a Twitch vestavěný přehrávač zesílit nejde, proto se přepne na vlastní
+  const r=window.stRun; if(!r||!r.embed||r.status==="done") return;
+  stTw=null; $("st_twitch").innerHTML=""; $("st_twitch").classList.add("hide"); $("st_frame").src="about:blank"; $("st_frame").classList.add("hide");
+  $("st_box").classList.remove("iframe_ctl"); toast("Pro zesílení nad 100 % se přepínám na vlastní přehrávač");
+  stHls(r.id,r.embed);
+}
+function stVolume(v){ stVol=+v; if(stVol>100&&!stHlsOn){ stMuted=false; stForceOwn(); } if(stVol>0) stMuted=false; $("st_mute").textContent=stMuted?"🔇 Zapnout zvuk":"🔊 Ztlumit"; stApplyVol(); }
 function stMute(){ stMuted=!stMuted; if(!stMuted&&stVol===0){ stVol=50; $("st_vol").value=50; } $("st_mute").textContent=stMuted?"🔇 Zapnout zvuk":"🔊 Ztlumit"; stApplyVol(); }
 function stFull(){
   const b=$("st_box");
@@ -716,7 +732,7 @@ function renderStream(){
   const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); $("st_ctrls").classList.toggle("st_off",wo);
   if(run.rec_s!=null){ stClock={s:run.rec_s,at:performance.now()}; }
   if(run.embed && run.embed!==stFrameSrc){
-    stFrameSrc=run.embed; stTw=null; stHlsStop(); $("st_twitch").innerHTML=""; $("st_video").classList.add("hide");
+    window.stRun=run; stFrameSrc=run.embed; stTw=null; stHlsStop(); $("st_twitch").innerHTML=""; $("st_video").classList.add("hide");
     const tm=run.embed.match(/player\.twitch\.tv\/\?channel=(\w+)/);
     $("st_twitch").classList.toggle("hide",!tm); $("st_frame").classList.toggle("hide",!!tm);
     if(tm){ $("st_frame").src="about:blank"; stTwitch(tm[1]); }
