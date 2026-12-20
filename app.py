@@ -525,6 +525,31 @@ def api_streamers():
     return jsonify(load_settings().get("streamers") or [])
 
 
+_live_status = {"at": 0.0, "busy": False, "live": {}}
+
+
+def _refresh_live_status(urls):
+    from concurrent.futures import ThreadPoolExecutor
+    import live
+    try:
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            res = list(ex.map(lambda u: bool(live.probe(u)["live"]), urls))
+        _live_status["live"] = dict(zip(urls, res))
+        _live_status["at"] = time.time()
+    finally:
+        _live_status["busy"] = False
+
+
+@app.get("/api/streamers/status")
+def api_streamers_status():
+    """Které z uložených streamerů právě vysílají (výsledek se drží 90 s, zjišťuje se na pozadí)."""
+    urls = [x["url"] for x in (load_settings().get("streamers") or [])]
+    if urls and not _live_status["busy"] and time.time() - _live_status["at"] > 90:
+        _live_status["busy"] = True
+        threading.Thread(target=_refresh_live_status, args=(urls,), daemon=True).start()
+    return jsonify(live={u: _live_status["live"].get(u, False) for u in urls}, checked=_live_status["at"] > 0)
+
+
 @app.post("/api/streamers")
 def api_streamers_add():
     body = request.get_json(silent=True) or {}
@@ -537,6 +562,7 @@ def api_streamers_add():
     lst.append({"name": name, "url": url})
     s["streamers"] = lst[-200:]
     save_settings(s)
+    _live_status["at"] = 0.0
     return jsonify(s["streamers"])
 
 

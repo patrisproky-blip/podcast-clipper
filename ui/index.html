@@ -143,6 +143,8 @@ a:hover{text-decoration:underline}
 #st_favs .fav{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 8px;border-radius:8px;cursor:pointer}
 #st_favs .fav:hover{background:var(--raised,rgba(128,128,128,.12))}
 #st_favs .fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st_favs .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px;background:transparent}
+#st_favs .dot.on{background:#ff3b30;box-shadow:0 0 6px rgba(255,59,48,.7)}
 #st_favs .fav i{font-style:normal;opacity:0;color:var(--muted);padding:0 4px}
 #st_favs .fav:hover i{opacity:1}
 #st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
@@ -659,10 +661,20 @@ function stFull(){
   if(f) f.call(b).catch(()=>{ toast("Celou obrazovku jde zapnout i tlačítkem přímo v přehrávači."); });
   else toast("Celou obrazovku jde zapnout tlačítkem přímo v přehrávači.");
 }
+let favLive={}, favTimer=null;
+async function favPoll(){
+  clearTimeout(favTimer);
+  if(tab!=="stream") return;
+  try{ const r=await api("/api/streamers/status"); const changed=JSON.stringify(r.live)!==JSON.stringify(favLive); favLive=r.live;
+    if(changed&&window.stFavs) document.querySelectorAll("#st_fav_list .fav").forEach((el,i)=>{ const f=window.stFavs[i]; if(f) el.querySelector(".dot").classList.toggle("on",!!favLive[f.url]); });
+    favTimer=setTimeout(favPoll,r.checked?30000:3000);
+  }catch(e){ favTimer=setTimeout(favPoll,30000); }
+}
 async function favLoad(){
   let l=[]; try{ l=await api("/api/streamers"); }catch(e){}
   window.stFavs=l;
-  $("st_fav_list").innerHTML=l.length?l.map((f,i)=>`<div class="fav" onclick="favGo(${i})" title="${esc(f.url)}"><span>${esc(f.name)}</span><i onclick="event.stopPropagation();favDel(${i})" title="Odebrat">✕</i></div>`).join(""):'<div class="hint" style="padding:0 8px">Zatím nikdo</div>';
+  favPoll();
+  $("st_fav_list").innerHTML=l.length?l.map((f,i)=>`<div class="fav" onclick="favGo(${i})" title="${esc(f.url)}"><span><b class="dot ${favLive[f.url]?"on":""}"></b>${esc(f.name)}</span><i onclick="event.stopPropagation();favDel(${i})" title="Odebrat">✕</i></div>`).join(""):'<div class="hint" style="padding:0 8px">Zatím nikdo</div>';
 }
 function favToggle(){ const b=$("fav_add"); b.classList.toggle("hide"); if(!b.classList.contains("hide")) $("fav_url").focus(); }
 async function favAdd(){
