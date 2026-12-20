@@ -153,6 +153,9 @@ a:hover{text-decoration:underline}
 #st_favs .fav:hover i{opacity:1}
 #st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
 #st_favs input{width:100%;box-sizing:border-box}
+#rec_box button,#rec_box select{width:auto;flex:0 0 auto;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:13px}
+#rec_box select option{color:#000}
+#rec_box input[type=range]{width:auto;padding:0;border:0}
 #st_rec input{padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit;outline:none}
 #st_rec_list .fav em{font-style:normal}
 #st_rec_list .fav small{color:var(--muted);margin-left:6px}
@@ -223,7 +226,17 @@ a:hover{text-decoration:underline}
     <div class="st_layout"><div class="st_left">
       <div id="st_rec" class="card hide" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="rec_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="recClose()">Zavřít</button></div>
-        <video id="rec_video" controls playsinline style="width:100%;max-height:60vh;background:#000;border-radius:12px;margin-top:10px"></video>
+        <div id="rec_box" style="margin-top:10px;background:#000;border-radius:12px;overflow:hidden">
+          <video id="rec_video" playsinline onclick="recToggle()" style="width:100%;max-height:60vh;display:block;background:#000;cursor:pointer"></video>
+          <div style="display:flex;gap:10px;align-items:center;padding:8px 12px;background:#111;color:#fff;flex-wrap:wrap">
+            <button class="small" id="rec_play" onclick="recToggle()" style="min-width:42px">▶</button>
+            <input id="rec_seek" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 200px;min-width:120px" oninput="recSeekPreview(this.value)" onchange="recSeekTo(this.value)" aria-label="Časová osa">
+            <span id="rec_time" style="font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap">0:00:00 / 0:00:00</span>
+            <select id="rec_rate" onchange="$('rec_video').playbackRate=+this.value" aria-label="Rychlost"><option value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option></select>
+            <input id="rec_vol" type="range" min="0" max="100" value="80" style="width:90px;flex:0 0 90px" oninput="$('rec_video').volume=this.value/100" aria-label="Hlasitost">
+            <button class="small" onclick="recFull()">⛶</button>
+          </div>
+        </div>
         <div class="hint" id="rec_msg" style="margin:8px 0"></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <input id="rec_from" placeholder="Od (h:mm:ss)" style="width:130px"><button class="small" onclick="recMark('rec_from')">Začátek teď</button>
@@ -702,35 +715,61 @@ function favIcon(u){
   const p=u.includes("twitch.tv")?["tw","T","Twitch"]:u.includes("kick.com")?["ki","K","Kick"]:["yt","▶","YouTube"];
   return `<b class="pf ${p[0]}" title="${p[2]}">${p[1]}</b>`;
 }
-let recName=null;
+let recG=null, recK=0, recDrag=false, recUrls={};
+const recTotal=()=>recG?recG.total:0;
+const recNow=()=>recG?recG.parts[recK].off+($("rec_video").currentTime||0):0;
 async function recLoad(){
   let l=[]; try{ l=await api("/api/recordings"); }catch(e){}
   window.stRecs=l;
-  $("st_rec_list").innerHTML=l.length?l.map((r,i)=>`<div class="fav" onclick="recOpen(${i})" title="${esc(r.title)}"><span><em>${esc(r.title)}${r.part?` <small>#${r.part}</small>`:""}</em></span></div>`).join(""):'<div class="hint" style="padding:0 8px">Žádné. Nahrávky se ukládají při nahrávání streamu.</div>';
+  $("st_rec_list").innerHTML=l.length?l.map((r,i)=>`<div class="fav" onclick="recOpen(${i})" title="${esc(r.title)}"><span><em>${esc(r.title)}</em><small>${fmtHMS(r.total)}</small></span></div>`).join(""):'<div class="hint" style="padding:0 8px">Žádné. Nahrávky se ukládají při nahrávání streamu.</div>';
+}
+async function recPartUrl(k){
+  const p=recG.parts[k]; if(recUrls[p.name]) return recUrls[p.name];
+  const o=await api(`/api/recordings/${encodeURIComponent(p.name)}/open`,"POST"); return recUrls[p.name]=o.url;
+}
+async function recLoadPart(k,t,play){
+  recK=k; $("rec_msg").textContent=recG.parts.length>1?`Část ${k+1} z ${recG.parts.length}`:"";
+  const v=$("rec_video"); let url;
+  try{ url=await recPartUrl(k); }catch(e){ $("rec_msg").textContent=e.message; return; }
+  v.src=url; v.playbackRate=+$("rec_rate").value; v.volume=$("rec_vol").value/100;
+  v.onloadedmetadata=()=>{ v.currentTime=Math.max(0,Math.min(t,(v.duration||t)-0.1)); if(play) v.play().catch(()=>{}); };
+  if(recG.parts[k+1]) recPartUrl(k+1).catch(()=>{});     // další část se připraví předem, aby přechod nezadrhl
 }
 async function recOpen(i){
   const r=(window.stRecs||[])[i]; if(!r) return;
-  recName=r.name; $("rec_title").textContent=r.title+(r.part?` (část ${r.part})`:"");
-  $("rec_msg").textContent="Připravuji nahrávku…"; $("st_rec").classList.remove("hide"); $("st_empty").classList.add("hide");
+  recG=r; recUrls={}; $("rec_title").textContent=r.title;
+  $("st_rec").classList.remove("hide"); $("st_empty").classList.add("hide");
   $("rec_from").value=""; $("rec_to").value=""; $("rec_name").value="";
-  try{ const o=await api(`/api/recordings/${encodeURIComponent(r.name)}/open`,"POST");
-    const v=$("rec_video"); v.src=o.url; $("rec_msg").textContent=o.duration?`Délka ${fmtHMS(o.duration)}. Najdi moment, nastav začátek a konec a vytvoř klip.`:"";
-  }catch(e){ $("rec_msg").textContent=e.message; }
+  $("rec_seek").max=Math.max(1,Math.floor(r.total)); $("rec_seek").value=0; recTick();
+  $("rec_msg").textContent="Připravuji nahrávku…"; await recLoadPart(0,0,false);
+  const v=$("rec_video");
+  v.ontimeupdate=recTick; v.onplay=()=>{ $("rec_play").textContent="⏸"; }; v.onpause=()=>{ $("rec_play").textContent="▶"; };
+  v.onended=()=>{ if(recK+1<recG.parts.length) recLoadPart(recK+1,0,true); };
   $("st_rec").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
-function recClose(){ const v=$("rec_video"); v.pause(); v.removeAttribute("src"); v.load(); $("st_rec").classList.add("hide"); recName=null; if(typeof renderStream==="function") renderStream(); }
-function recMark(id){ $(id).value=fmtHMS(Math.floor($("rec_video").currentTime)); if(id==="rec_from"&&!$("rec_to").value) $("rec_to").value=fmtHMS(Math.floor($("rec_video").currentTime)+40); }
+function recTick(){ if(!recG) return; const g=recNow(); if(!recDrag) $("rec_seek").value=Math.floor(g); $("rec_time").textContent=`${fmtHMS(g)} / ${fmtHMS(recTotal())}`; }
+function recSeekPreview(x){ recDrag=true; $("rec_time").textContent=`${fmtHMS(+x)} / ${fmtHMS(recTotal())}`; }
+function recSeekTo(x){
+  recDrag=false; if(!recG) return; x=+x;
+  let k=recG.parts.findIndex(p=>x>=p.off&&x<p.off+p.dur); if(k<0) k=recG.parts.length-1;
+  const wasPlaying=!$("rec_video").paused;
+  if(k===recK) $("rec_video").currentTime=x-recG.parts[k].off; else recLoadPart(k,x-recG.parts[k].off,wasPlaying);
+}
+function recToggle(){ const v=$("rec_video"); if(!recG) return; v.paused?v.play().catch(()=>{}):v.pause(); }
+function recFull(){ const b=$("rec_box"); if(document.fullscreenElement) document.exitFullscreen(); else (b.requestFullscreen||b.webkitRequestFullscreen).call(b); }
+function recClose(){ const v=$("rec_video"); v.pause(); v.onended=v.ontimeupdate=null; v.removeAttribute("src"); v.load(); $("st_rec").classList.add("hide"); recG=null; if(typeof renderStream==="function") renderStream(); }
+function recMark(id){ const g=Math.floor(recNow()); $(id).value=fmtHMS(g); if(id==="rec_from"&&!$("rec_to").value) $("rec_to").value=fmtHMS(g+40); }
 async function recClip(){
-  if(!recName) return;
-  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/clip`,"POST",{from:$("rec_from").value,to:$("rec_to").value,name:$("rec_name").value.trim()}); toast("Klip se vytváří, najdeš ho ve Frontě a pak v Klipech ze streamu"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
+  if(!recG) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recG.id)}/clip`,"POST",{from:$("rec_from").value,to:$("rec_to").value,name:$("rec_name").value.trim()}); toast("Klip se vytváří, najdeš ho ve Frontě a pak v Klipech ze streamu"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
 }
 async function recAuto(){
-  if(!recName||!confirm("Z celé nahrávky se vyberou nejlepší momenty. Může to chvíli trvat. Pokračovat?")) return;
-  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/auto`,"POST"); toast("Zpracovávám nahrávku, průběh je ve Frontě"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
+  if(!recG||!confirm("Z celé nahrávky se vyberou nejlepší momenty. Může to chvíli trvat. Pokračovat?")) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recG.id)}/auto`,"POST"); toast("Zpracovávám nahrávku, průběh je ve Frontě"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
 }
 async function recDel(){
-  if(!recName||!confirm("Smazat tuhle nahrávku? Klipy, které už z ní vznikly, zůstanou.")) return;
-  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/delete`,"POST"); recClose(); recLoad(); }catch(e){ $("rec_msg").textContent=e.message; }
+  if(!recG||!confirm("Smazat celou nahrávku (všechny části)? Klipy, které už z ní vznikly, zůstanou.")) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recG.id)}/delete`,"POST"); recClose(); recLoad(); }catch(e){ $("rec_msg").textContent=e.message; }
 }
 let favLive={}, favTimer=null;
 async function favPoll(){
@@ -773,7 +812,7 @@ function renderStream(){
   const cands=(state.jobs||[]).filter(j=>j.kind==="live"&&(j.status==="running"||j.status==="watching"||(j.manual&&j.status==="done")));
   const run=cands.find(j=>j.status==="running")||cands.find(j=>j.status==="watching")||cands[0]||null;
   $("stbadge").classList.toggle("hide",!cands.some(j=>j.status==="running"));
-  if(!run){ $("st_empty").classList.toggle("hide",!!recName); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
+  if(!run){ $("st_empty").classList.toggle("hide",!!recG); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
   if(run.id!==stJobId){ stJobId=run.id; try{ $("st_delay").value=localStorage.getItem("st_delay")||0; }catch(e){} }
   $("st_empty").classList.add("hide"); $("st_main").classList.remove("hide");
   const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); $("st_ctrls").classList.toggle("st_off",wo);
