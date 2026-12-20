@@ -136,6 +136,18 @@ a:hover{text-decoration:underline}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #st_main{display:grid;grid-template-columns:minmax(0,2fr) minmax(300px,1fr);gap:18px;align-items:start}
 #st_ctrls.st_off{display:block!important;opacity:.4;pointer-events:none;filter:grayscale(1)}
+.st_layout{display:flex;gap:18px;align-items:flex-start}
+.st_left{flex:1 1 auto;min-width:0}
+#st_favs{flex:0 0 160px;position:sticky;top:12px;font-size:13.5px}
+#st_favs .favh{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px 8px}
+#st_favs .fav{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 8px;border-radius:8px;cursor:pointer}
+#st_favs .fav:hover{background:var(--raised,rgba(128,128,128,.12))}
+#st_favs .fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#st_favs .fav i{font-style:normal;opacity:0;color:var(--muted);padding:0 4px}
+#st_favs .fav:hover i{opacity:1}
+#st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
+#st_favs input{width:100%;box-sizing:border-box}
+@media(max-width:900px){.st_layout{flex-direction:column}#st_favs{flex:none;width:100%;position:static}}
 #st_favs input,#st_empty input{padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit;outline:none}
 #st_favs input:focus,#st_empty input:focus{border-color:var(--accent)}
 #st_box{position:relative}
@@ -199,11 +211,7 @@ a:hover{text-decoration:underline}
   <section id="tab-live" class="hide"></section>
   <section id="tab-queue" class="hide"></section>
   <section id="tab-stream" class="hide">
-    <div class="card" id="st_favs" style="margin-bottom:16px">
-      <h2 class="sec" style="margin-top:0;border:none;padding:0">Moji streameři</h2>
-      <div id="st_fav_list"></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><input id="fav_name" placeholder="Jméno (nepovinné)" style="flex:0 1 180px"><input id="fav_url" placeholder="Odkaz na streamera (Twitch, Kick, YouTube)" style="flex:1 1 260px"><button onclick="favAdd()">Uložit</button></div>
-    </div>
+    <div class="st_layout"><div class="st_left">
     <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
       <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
@@ -247,6 +255,14 @@ a:hover{text-decoration:underline}
       </div>
     </div>
       </div>
+    </div>
+    <div id="st_favs">
+      <div class="favh">Streameři</div>
+      <div id="st_fav_list"></div>
+      <div id="fav_add" class="hide"><input id="fav_url" placeholder="Odkaz na streamera" onkeydown="if(event.key==='Enter')favAdd()"><div class="hint" style="margin-top:4px">Enter uloží</div></div>
+      <button class="favplus" onclick="favToggle()" title="Přidat streamera">+ Přidat</button>
+    </div>
+    </div>
   </section>
 
   <section id="tab-storage" class="hide">
@@ -645,20 +661,18 @@ function stFull(){
 }
 async function favLoad(){
   let l=[]; try{ l=await api("/api/streamers"); }catch(e){}
-  const plat=u=>u.includes("twitch.tv")?"Twitch":u.includes("kick.com")?"Kick":"YouTube";
-  $("st_fav_list").innerHTML=l.length?l.map((f,i)=>`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line)">
-    <div style="flex:1 1 180px;min-width:0"><b>${esc(f.name)}</b> <span class="hint">${plat(f.url)}</span></div>
-    <button class="small" onclick="favGo(${i},'watch')">▶ Sledovat</button><button class="small" onclick="favGo(${i},'auto')">⏺ Klipy automaticky</button><button class="small" onclick="favGo(${i},'manual')">⏺ Klipy ručně</button><button class="small danger" onclick="favDel(${i})" aria-label="Odebrat">✕</button></div>`).join(""):'<div class="hint">Zatím nikdo. Ulož si sem odkazy na streamery, příště je budeš mít na jedno kliknutí.</div>';
   window.stFavs=l;
+  $("st_fav_list").innerHTML=l.length?l.map((f,i)=>`<div class="fav" onclick="favGo(${i})" title="${esc(f.url)}"><span>${esc(f.name)}</span><i onclick="event.stopPropagation();favDel(${i})" title="Odebrat">✕</i></div>`).join(""):'<div class="hint" style="padding:0 8px">Zatím nikdo</div>';
 }
+function favToggle(){ const b=$("fav_add"); b.classList.toggle("hide"); if(!b.classList.contains("hide")) $("fav_url").focus(); }
 async function favAdd(){
   const url=$("fav_url").value.trim(); if(!url) return;
-  try{ await api("/api/streamers","POST",{url,name:$("fav_name").value.trim()}); $("fav_url").value=""; $("fav_name").value=""; favLoad(); }catch(e){ alert(e.message); }
+  try{ await api("/api/streamers","POST",{url}); $("fav_url").value=""; $("fav_add").classList.add("hide"); favLoad(); }catch(e){ alert(e.message); }
 }
 async function favDel(i){ const f=(window.stFavs||[])[i]; if(f&&confirm(`Odebrat „${f.name}“ ze seznamu?`)){ await api("/api/streamers","DELETE",{url:f.url}); favLoad(); } }
-async function favGo(i,mode){
+async function favGo(i){
   const f=(window.stFavs||[])[i]; if(!f) return;
-  try{ await api("/api/jobs","POST",{url:f.url,live_mode:mode}); toast(mode==="watch"?"Sleduji stream":"Nahrávám stream"); refresh(); }catch(e){ alert(e.message); }
+  try{ await api("/api/jobs","POST",{url:f.url,live_mode:"watch"}); toast("Sleduji "+f.name); refresh(); }catch(e){ alert(e.message); }
 }
 async function stWatchOnly(){
   const url=$("st_watch_url").value.trim(); if(!url) return;
