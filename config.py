@@ -30,7 +30,7 @@ DEFAULTS = {
         "size": 78,
         "uppercase": False,
         "words_per_line": 3,
-        "style": "karaoke",           # karaoke | box | plain | word | soft | pill | neon
+        "style": "karaoke",           # karaoke | box | plain | word | soft | pill | neon | bold | retro | underline | outline
         "highlight_color": "FFD400",  # RGB hex aktuálně vyslovovaného slova
         "emphasis": True,             # klíčové slovo (číslo, dlouhé slovo) v každé skupině titulků dostane vlastní barvu
         "emphasis_color": "5CE1FF",

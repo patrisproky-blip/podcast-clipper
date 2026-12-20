@@ -612,7 +612,7 @@ _cap_lock = threading.Lock()
 def _caption_style(src):
     sc = dict(build_cfg()["subtitles"])
     style = src.get("style", sc.get("style"))
-    sc["style"] = style if style in ("karaoke", "box", "plain", "word", "soft", "pill", "neon") else "karaoke"
+    sc["style"] = style if style in ("karaoke", "box", "plain", "word", "soft", "pill", "neon", "bold", "retro", "underline", "outline") else "karaoke"
     try:
         sc["size"] = max(30, min(140, int(src.get("size") or sc["size"])))
         sc["words_per_line"] = max(1, min(8, int(src.get("words") or sc["words_per_line"])))
@@ -1286,7 +1286,7 @@ def api_save_settings():
         if "uppercase" in d:
             sub["uppercase"] = bool(d["uppercase"])
         if "style" in d:
-            if d["style"] not in ("karaoke", "box", "plain", "word", "soft", "pill", "neon"):
+            if d["style"] not in ("karaoke", "box", "plain", "word", "soft", "pill", "neon", "bold", "retro", "underline", "outline"):
                 return jsonify(error="Neznámý styl titulků."), 400
             sub["style"] = d["style"]
     save_settings(s)

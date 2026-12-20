@@ -373,7 +373,7 @@ def build_caption_states(words, clip_start, clip_end, sc):
     states = []
     for g in groups:
         texts = [clean(x["w"]) for x in g]
-        emph = _key_word(g) if sc.get("emphasis", True) and sc.get("style", "karaoke") in ("karaoke", "box", "soft", "pill", "neon") else None
+        emph = _key_word(g) if sc.get("emphasis", True) and sc.get("style", "karaoke") in ("karaoke", "box", "soft", "pill", "neon", "bold") else None
         for j, w in enumerate(g):
             start = w["start"] - clip_start
             end = (g[j + 1]["start"] if j + 1 < len(g) else w["end"] + 0.15) - clip_start
@@ -414,6 +414,8 @@ def _font(size):
 def render_caption(texts, active, sc, emph=None):
     """Nakreslí jeden řádek titulků. Vrátí (BGR*alfa jako uint16, 255-alfa jako uint16)."""
     style = sc.get("style", "karaoke")
+    if style == "bold":
+        texts = [t.upper() for t in texts]
     size = int(sc["size"] * (1.45 if style == "word" else 1))
     max_w = int(OUT_W * max(0.2, min(1.0, float(sc.get("field_w", 1.0))))) - 120 if sc.get("field_w") else OUT_W - 120
     max_w = max(200, max_w)
@@ -425,8 +427,8 @@ def render_caption(texts, active, sc, emph=None):
         if total <= max_w or size <= 30:
             break
         size -= 4
-    stroke = max(2, round(size * 0.05)) if style == "box" else 0 if style in ("soft", "pill") else max(3, round(size * 0.09))
-    pad = max(stroke, 6) + (22 if style == "box" else 14 if style == "pill" else 26 if style == "neon" else 10 if style == "soft" else 8)
+    stroke = max(2, round(size * 0.05)) if style == "box" else 0 if style in ("soft", "pill") else max(3, round(size * (0.16 if style == "bold" else 0.09)))
+    pad = max(stroke, 6) + (22 if style == "box" else 14 if style == "pill" else 26 if style == "neon" else 10 if style == "soft" else 14 if style in ("retro", "underline") else 8)
     ascent, descent = font.getmetrics()
     img = Image.new("RGBA", (int(total) + 2 * pad, ascent + descent + 2 * pad), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -449,6 +451,18 @@ def render_caption(texts, active, sc, emph=None):
                 gdraw.text((x, pad), t, font=font, fill=hi[:3] + (255,), stroke_width=9, stroke_fill=hi[:3] + (255,))
             draw.text((x, pad), t, font=font, fill=(255, 255, 255, 255) if k == active else col,
                       stroke_width=2 if k == active else 0, stroke_fill=hi)
+        elif style == "retro":      # tvrdý barevný stín bez rozmazání
+            off = max(6, round(size * 0.09))
+            draw.text((x + off, pad + off), t, font=font, fill=hi[:3] + (255,) if k == active else (230, 60, 110, 255))
+            draw.text((x, pad), t, font=font, fill=(255, 255, 255, 255), stroke_width=max(3, round(size * 0.05)), stroke_fill=(0, 0, 0, 255))
+        elif style == "underline":  # aktivní slovo podtržené barevnou čárou
+            draw.text((x, pad), t, font=font, fill=(255, 255, 255, 255), stroke_width=stroke, stroke_fill=(0, 0, 0, 255))
+            if k == active:
+                by = pad + ascent + descent - 2
+                draw.rounded_rectangle([x, by, x + widths[k], by + max(8, round(size * 0.1))], radius=6, fill=hi)
+        elif style == "outline":    # prázdná písmena jen s obrysem, aktivní slovo vyplněné barvou
+            draw.text((x, pad), t, font=font, fill=hi if k == active else (0, 0, 0, 0),
+                      stroke_width=max(3, round(size * 0.05)), stroke_fill=(255, 255, 255, 255))
         elif style == "soft":
             gdraw.text((x + 3, pad + 5), t, font=font, fill=(0, 0, 0, 230))
             draw.text((x, pad), t, font=font, fill=col)
