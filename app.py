@@ -515,6 +515,40 @@ def api_marks_only(jid):
     return jsonify(ok=True)
 
 
+def _streamer_name(url):
+    m = re.search(r"(?:twitch\.tv|kick\.com)/([\w.-]+)|youtube\.com/(@[\w.-]+)", url)
+    return (m.group(1) or m.group(2)) if m else url[:40]
+
+
+@app.get("/api/streamers")
+def api_streamers():
+    return jsonify(load_settings().get("streamers") or [])
+
+
+@app.post("/api/streamers")
+def api_streamers_add():
+    body = request.get_json(silent=True) or {}
+    url = str(body.get("url", "")).strip()
+    if not (YT_RE.match(url) or LIVE_RE.match(url)):
+        return jsonify(error="Zadej platný odkaz na YouTube, Twitch nebo Kick."), 400
+    name = str(body.get("name", "")).strip()[:60] or _streamer_name(url)
+    s = load_settings()
+    lst = [x for x in (s.get("streamers") or []) if x.get("url") != url]
+    lst.append({"name": name, "url": url})
+    s["streamers"] = lst[-200:]
+    save_settings(s)
+    return jsonify(s["streamers"])
+
+
+@app.delete("/api/streamers")
+def api_streamers_del():
+    url = str((request.get_json(silent=True) or {}).get("url", ""))
+    s = load_settings()
+    s["streamers"] = [x for x in (s.get("streamers") or []) if x.get("url") != url]
+    save_settings(s)
+    return jsonify(s["streamers"])
+
+
 @app.post("/api/jobs/<jid>/record")
 def api_job_record(jid):
     """Z čistého sledování streamu přepne na nahrávání (automaticky nebo ručně)."""
