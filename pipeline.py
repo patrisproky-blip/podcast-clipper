@@ -16,6 +16,13 @@ def slugify(text, maxlen=50):
     return text[:maxlen] or "klip"
 
 
+def stream_name(title):
+    """„Živě: Název (část 2)“ -> „Název“ (název streamu bez předpon a poznámek v závorce)."""
+    t = re.sub(r"^\s*Živě:\s*", "", title or "")
+    t = re.sub(r"\s*\([^()]*\)\s*$", "", t)
+    return t.strip() or "stream"
+
+
 def _prog(progress):
     def prog(pct, stage, **extra):
         if progress:
@@ -43,8 +50,8 @@ def prepare_video(url, cfg, log=print, progress=None):
         section=cfg.get("download_section"),
     )
     if not info.get("id"):            # část živého streamu: lokální soubor
-        info["id"] = "live-" + slugify(Path(info["path"]).stem, 40)
         info["title"] = cfg.get("local_title") or info["title"]
+        info["id"] = "live-" + slugify(stream_name(info["title"]), 30) + "-" + slugify(Path(info["path"]).stem, 24)
     vid = info["id"]
     log(f"Staženo: {info['title']}")
     prog(15, "Přepisuji řeč (první spuštění stáhne model, může to chvíli trvat)", title=info["title"], vid=vid)
@@ -115,7 +122,8 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
 
     def work(item):
         i, clip = item
-        name = f"{i + 1:02d}_{slugify(clip['title'])}.mp4"
+        name = (f"{slugify(stream_name(info['title']), 30)}_{i + 1:02d}_{slugify(clip['title'], 30)}.mp4"
+                if vid.startswith("live-") else f"{i + 1:02d}_{slugify(clip['title'])}.mp4")
         log(f"Renderuji {i + 1}/{n}: {clip['title']} ({clip['start']:.0f}–{clip['end']:.0f} s)")
         layout = render_clip(info["path"], clip, words, cfg, out_dir / name, on_progress=lambda f: report(i, f))
         report(i, 1.0)
@@ -139,7 +147,7 @@ def render_clips(info, transcript, clips, cfg, log=print, progress=None):
         encoding="utf-8",
     )
 
-    if not cfg["keep_source"]:
+    if not cfg["keep_source"] and not (vid.startswith("live-") and cfg.get("keep_recording")):
         Path(info["path"]).unlink(missing_ok=True)
         transcript_path(cfg, vid).unlink(missing_ok=True)
 

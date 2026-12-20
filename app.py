@@ -210,6 +210,8 @@ def worker():
                 cfg["download_section"] = tuple(job["section"])
             if job.get("whole_clip"):
                 cfg["whole_clip"] = True
+            if job.get("keep_recording"):
+                cfg["keep_recording"] = True               # nahrávku (část streamu) ponechat, aby šla později otevřít
             if job.get("live"):
                 cfg["manual_marks"] = (job.get("marks") or []) + (job.get("ranges") or [])
                 cfg["marks_only"] = bool(job.get("marks_only"))
@@ -631,6 +633,39 @@ def _caption_style(src):
     return sc
 
 
+def _safe_filename(name):
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "", str(name or "")).strip(" .")[:80]
+    return n
+
+
+def _unique_name(folder, base, ext=".mp4", skip=None):
+    n, k = base, 2
+    while (folder / (n + ext)).exists() and (folder / (n + ext)) != skip:
+        n, k = f"{base}-{k}", k + 1
+    return n + ext
+
+
+@app.post("/api/clips/rename")
+def api_clip_rename():
+    data = request.get_json(silent=True) or {}
+    vid, fname, name = str(data.get("vid", "")), str(data.get("file", "")), str(data.get("name", "")).strip()
+    folder = (Path(build_cfg()["output_dir"]).resolve() / vid)
+    path = (folder / fname).resolve()
+    safe = _safe_filename(name)
+    if not re.fullmatch(r"[\w-]+", vid) or folder not in path.parents or not path.is_file() or not safe:
+        return jsonify(error="Klip se nenašel nebo je název prázdný."), 400
+    new = _unique_name(folder, safe, skip=path)
+    with _cap_lock:
+        meta_path = folder / "clips.json"
+        m = json.loads(meta_path.read_text(encoding="utf-8"))
+        for c in m.get("clips", []):
+            if c.get("file") == fname:
+                path.rename(folder / new)
+                c["file"], c["title"] = new, name
+        meta_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
+    return jsonify(ok=True, file=new)
+
+
 @app.post("/api/captions/apply")
 def api_captions_apply():
     """Vypálí titulky do kopie klipu na vybrané svislé poloze."""
@@ -657,7 +692,11 @@ def api_captions_apply():
     key = f"{vid}/{fname}"
     if cap_jobs.get(key, {}).get("status") == "running":
         return jsonify(error="Titulky se už vytvářejí."), 409
-    out_name = path.stem + "-titulky.mp4"
+    new_title = str(data.get("name", "")).strip()[:100]
+    safe = _safe_filename(new_title)
+    out_name = _unique_name(folder, safe) if safe else path.stem + "-titulky.mp4"
+    if safe and out_name == fname:
+        out_name = _unique_name(folder, safe + "-titulky")
     cap_jobs[key] = {"status": "running", "pct": 0}
     encoder = build_cfg().get("encoder", "cpu")
 
@@ -671,6 +710,8 @@ def api_captions_apply():
                 for c in m.get("clips", []):
                     if c.get("file") == fname:
                         c["file_cap"] = out_name
+                        if new_title:
+                            c["title"] = new_title
                 meta_path.write_text(json.dumps(m, ensure_ascii=False, indent=2), encoding="utf-8")
             cap_jobs[key] = {"status": "done", "pct": 100, "file": out_name}
         except Exception as e:  # noqa: BLE001
@@ -775,10 +816,10 @@ def api_state():
 
 
 def _clean_live_leftovers():
-    """Smaže zbytky nahrávek streamů starší než 3 dny (po pádu nebo zavření aplikace)."""
+    """Smaže nahrávky streamů starší než 14 dní (do té doby jdou znovu otevřít v záložce Sledování streamu)."""
     try:
         for f in (DATA / "live").glob("*"):
-            if f.is_file() and time.time() - f.stat().st_mtime > 3 * 86400:
+            if f.is_file() and time.time() - f.stat().st_mtime > 14 * 86400:
                 f.unlink(missing_ok=True)
     except OSError:
         pass
@@ -857,6 +898,121 @@ def dispatch_manual(job, title, sess):
             add_job(str(path), title=f"{title} ({_hms(rel)})", source="živě", live=True, whole_clip=True,
                     local_id=f"live-{sess}-{int(req['ws'])}", stream_url=job["url"], layout=job.get("layout"))
             job["log"].append(f"Úsek {_hms(rel)} se zpracovává.")
+
+
+# ----------------------------------------------------------------- nahrávky streamů (zpětné otevření)
+def _rec_path(name):
+    d = (DATA / "live").resolve()
+    p = (d / name).resolve()
+    if p.parent != d or p.suffix != ".mkv" or not p.is_file():
+        abort(404)
+    return p
+
+
+def _rec_duration(p):
+    try:
+        from platform_utils import ffmpeg_path, hidden_subprocess_kwargs
+        out = subprocess.run([ffmpeg_path(), "-i", str(p)], capture_output=True, text=True, **hidden_subprocess_kwargs()).stderr
+        m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", out)
+        return int(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))) if m else 0
+    except Exception:  # noqa: BLE001
+        return 0
+
+
+@app.get("/api/recordings")
+def api_recordings():
+    out = []
+    d = DATA / "live"
+    for f in sorted(d.glob("*.mkv"), key=lambda x: -x.stat().st_mtime) if d.is_dir() else []:
+        if re.search(r"-(cut|join)", f.stem):
+            continue
+        meta = {}
+        try:
+            meta = json.loads(Path(str(f) + ".json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        title = re.sub(r"^\s*Živě:\s*", "", meta.get("title") or f.stem)
+        out.append({"name": f.name, "title": title, "part": meta.get("part"), "bytes": f.stat().st_size,
+                    "at": meta.get("started") or f.stat().st_mtime, "url": meta.get("url", "")})
+    return jsonify(out)
+
+
+@app.post("/api/recordings/<name>/open")
+def api_recording_open(name):
+    """Připraví nahrávku k přehrání (přebalení do mp4 bez překódování, provede se jen jednou)."""
+    p = _rec_path(name)
+    view = DATA / "live" / "_view"
+    view.mkdir(parents=True, exist_ok=True)
+    mp4 = view / (p.stem + ".mp4")
+    if not mp4.exists():
+        from platform_utils import ffmpeg_path, hidden_subprocess_kwargs
+        tmp = mp4.with_suffix(".part.mp4")
+        r = subprocess.run([ffmpeg_path(), "-y", "-loglevel", "error", "-i", str(p), "-c", "copy", "-movflags", "+faststart", str(tmp)],
+                           capture_output=True, **hidden_subprocess_kwargs())
+        if r.returncode != 0:
+            tmp.unlink(missing_ok=True)
+            return jsonify(error="Nahrávku se nepodařilo otevřít."), 500
+        tmp.replace(mp4)
+    return jsonify(url=f"/api/recordings/{p.stem}/video.mp4", duration=_rec_duration(p))
+
+
+@app.get("/api/recordings/<stem>/video.mp4")
+def api_recording_video(stem):
+    d = (DATA / "live" / "_view").resolve()
+    p = (d / (stem + ".mp4")).resolve()
+    if p.parent != d or not p.is_file():
+        abort(404)
+    return send_file(p, mimetype="video/mp4", conditional=True)
+
+
+@app.post("/api/recordings/<name>/clip")
+def api_recording_clip(name):
+    """Z nahrávky vystřihne úsek od–do a vyrobí z něj klip (volitelně s vlastním názvem)."""
+    p = _rec_path(name)
+    body = request.get_json(silent=True) or {}
+    a, b = parse_time(body.get("from")), parse_time(body.get("to"))
+    if a is None or b is None or b - a < 3:
+        return jsonify(error="Zadej čas od a do, úsek musí mít aspoň 3 sekundy."), 400
+    if b - a > 300:
+        return jsonify(error="Úsek může mít nejvýš 5 minut."), 400
+    from platform_utils import ffmpeg_path, hidden_subprocess_kwargs
+    title = str(body.get("name", "")).strip()[:100]
+    meta = {}
+    try:
+        meta = json.loads(Path(str(p) + ".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    sname = re.sub(r"^\s*Živě:\s*", "", meta.get("title") or p.stem)
+    out = DATA / "live" / f"{p.stem}-cut{int(a)}.mkv"
+    subprocess.run([ffmpeg_path(), "-y", "-loglevel", "error", "-ss", f"{a:.2f}", "-i", str(p), "-t", f"{b - a:.2f}", "-c", "copy", str(out)],
+                   check=True, **hidden_subprocess_kwargs())
+    job = add_job(str(out), title=title or f"{sname} ({_hms(a)})", source="nahrávka", live=True, whole_clip=True,
+                  stream_url=meta.get("url", ""), layout=body.get("layout") if body.get("layout") in ("speaker", "split", "stream") else None)
+    return jsonify(_public_job(job))
+
+
+@app.post("/api/recordings/<name>/auto")
+def api_recording_auto(name):
+    """Z celé nahrávky vybere nejlepší momenty automaticky (znovu)."""
+    p = _rec_path(name)
+    meta = {}
+    try:
+        meta = json.loads(Path(str(p) + ".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    job = add_job(str(p), title=meta.get("title") or f"Živě: {p.stem}", source="nahrávka", live=True, keep_recording=True,
+                  stream_url=meta.get("url", ""))
+    return jsonify(_public_job(job))
+
+
+@app.post("/api/recordings/<name>/delete")
+def api_recording_delete(name):
+    p = _rec_path(name)
+    if _storage_busy():
+        return jsonify(error="Právě se zpracovává video. Počkejte, až úlohy doběhnou."), 409
+    for x in (p, Path(str(p) + ".json"), DATA / "live" / "_view" / (p.stem + ".mp4")):
+        x.unlink(missing_ok=True)
+    return jsonify(ok=True)
 
 
 # ----------------------------------------------------------------- vlastní přehrávač (Kick)
@@ -965,6 +1121,11 @@ def start_live(url, layout=None, manual=False, record=True):
 
     def on_part(path, idx, started):
         now = time.time()
+        try:
+            Path(str(path) + ".json").write_text(json.dumps({"title": info["title"], "url": url, "started": started, "ended": now, "part": idx},
+                                                            ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
         if job["manual"]:                # ruční režim: část se jen uschová, klipy vznikají podle zadaných časů
             job["pieces"].append({"path": str(path), "start": started, "end": now})
             job["parts"] = idx
@@ -982,7 +1143,7 @@ def start_live(url, layout=None, manual=False, record=True):
             return
         add_job(str(path), title=f"{info['title']} (část {idx})", source="živě", live=True,
                 local_id=f"live-{sess}-{idx:03d}", stream_url=url, layout=job.get("layout"), marks=offsets, ranges=ranges,
-                marks_only=bool(job.get("marks_only")))
+                marks_only=bool(job.get("marks_only")), keep_recording=True)
         job["parts"] = idx
         job["log"].append(f"Část {idx} nahrána, zpracovává se.")
 
@@ -1052,8 +1213,6 @@ def api_delete_job(jid):
         abort(404)
     if job["status"] == "running":
         return jsonify(error="Běžící úlohu nelze smazat."), 409
-    for pc in job.get("pieces") or []:
-        Path(pc["path"]).unlink(missing_ok=True)       # uschované části ručního režimu
     if job["status"] in ("waiting", "error") and (job.get("info") or {}).get("path"):
         Path(job["info"]["path"]).unlink(missing_ok=True)  # stažené video zabírá hodně místa
     job["status"] = "cancelled"

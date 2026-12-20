@@ -153,6 +153,9 @@ a:hover{text-decoration:underline}
 #st_favs .fav:hover i{opacity:1}
 #st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
 #st_favs input{width:100%;box-sizing:border-box}
+#st_rec input{padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit;outline:none}
+#st_rec_list .fav em{font-style:normal}
+#st_rec_list .fav small{color:var(--muted);margin-left:6px}
 @media(max-width:900px){.st_layout{flex-direction:column}#st_favs{flex:none;width:100%;position:static}}
 #st_favs input,#st_empty input{padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit;outline:none}
 #st_favs input:focus,#st_empty input:focus{border-color:var(--accent)}
@@ -218,6 +221,17 @@ a:hover{text-decoration:underline}
   <section id="tab-queue" class="hide"></section>
   <section id="tab-stream" class="hide">
     <div class="st_layout"><div class="st_left">
+      <div id="st_rec" class="card hide" style="margin-bottom:16px">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="rec_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="recClose()">Zavřít</button></div>
+        <video id="rec_video" controls playsinline style="width:100%;max-height:60vh;background:#000;border-radius:12px;margin-top:10px"></video>
+        <div class="hint" id="rec_msg" style="margin:8px 0"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input id="rec_from" placeholder="Od (h:mm:ss)" style="width:130px"><button class="small" onclick="recMark('rec_from')">Začátek teď</button>
+          <input id="rec_to" placeholder="Do (h:mm:ss)" style="width:130px"><button class="small" onclick="recMark('rec_to')">Konec teď</button>
+          <input id="rec_name" placeholder="Název klipu (nepovinné)" style="flex:1 1 200px">
+        </div>
+        <div class="actions" style="margin-top:12px"><button class="primary" onclick="recClip()">Vytvořit klip z úseku</button><button onclick="recAuto()">Vybrat nejlepší momenty automaticky</button><button class="danger" onclick="recDel()">Smazat nahrávku</button></div>
+      </div>
     <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.
       <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
       <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
@@ -267,6 +281,8 @@ a:hover{text-decoration:underline}
       <div id="st_fav_list"></div>
       <div id="fav_add" class="hide"><input id="fav_url" placeholder="Odkaz na streamera" onkeydown="if(event.key==='Enter')favAdd()"><div class="hint" style="margin-top:4px">Enter uloží</div></div>
       <button class="favplus" onclick="favToggle()" title="Přidat streamera">+ Přidat</button>
+      <div class="favh" style="margin-top:18px">Nahrávky</div>
+      <div id="st_rec_list"></div>
     </div>
     </div>
   </section>
@@ -414,6 +430,7 @@ a:hover{text-decoration:underline}
     </div>
     <div style="flex:1 1 240px;min-width:220px">
       <h2 class="sec" style="margin-top:0;border:none;padding:0">Titulky klipu</h2>
+      <div class="field"><label for="cap_name">Název klipu (název souboru)</label><input id="cap_name" type="text" maxlength="80" placeholder="Pojmenuj klip před uložením"></div>
       <div class="actions" style="margin:0 0 12px"><button class="small" onclick="capY(.12)">Nahoře</button><button class="small" onclick="capY(.5)">Uprostřed</button><button class="small" onclick="capY(.82)">Dole</button></div>
       <div class="field"><label for="cap_fw">Šířka pole s titulky: <span id="cap_fw_v">100</span> %</label><input id="cap_fw" type="range" min="30" max="100" value="100" oninput="capPrev()"></div>
       <div class="field"><label for="cap_style">Styl</label><select id="cap_style" onchange="capPrev()"></select></div>
@@ -422,7 +439,7 @@ a:hover{text-decoration:underline}
       <div class="field"><label for="cap_color">Barva zvýrazněného slova</label><input id="cap_color" type="text" onchange="capPrev()"></div>
       <label class="chk"><input id="cap_upper" type="checkbox" onchange="capPrev()"> Velká písmena</label>
       <div class="hint" id="cap_msg" style="margin-top:10px"></div>
-      <div class="actions" style="margin-top:14px"><button class="primary" id="cap_go" onclick="capApply()">Vytvořit klip s titulky</button><button onclick="capClose()">Zavřít</button></div>
+      <div class="actions" style="margin-top:14px"><button class="primary" id="cap_go" onclick="capApply()">Vytvořit klip s titulky</button><button onclick="capRename()">Jen přejmenovat</button><button onclick="capClose()">Zavřít</button></div>
     </div>
   </div>
 </div>
@@ -445,7 +462,7 @@ function showTab(t){
   if(["clips","live"].includes(t)) loadClips();
   if(t==="settings") fillSettings(true);
   if(t==="storage") loadStorage();
-  if(t==="stream") favLoad();
+  if(t==="stream"){ favLoad(); recLoad(); }
 }
 
 async function addJob(){
@@ -685,6 +702,36 @@ function favIcon(u){
   const p=u.includes("twitch.tv")?["tw","T","Twitch"]:u.includes("kick.com")?["ki","K","Kick"]:["yt","▶","YouTube"];
   return `<b class="pf ${p[0]}" title="${p[2]}">${p[1]}</b>`;
 }
+let recName=null;
+async function recLoad(){
+  let l=[]; try{ l=await api("/api/recordings"); }catch(e){}
+  window.stRecs=l;
+  $("st_rec_list").innerHTML=l.length?l.map((r,i)=>`<div class="fav" onclick="recOpen(${i})" title="${esc(r.title)}"><span><em>${esc(r.title)}${r.part?` <small>#${r.part}</small>`:""}</em></span></div>`).join(""):'<div class="hint" style="padding:0 8px">Žádné. Nahrávky se ukládají při nahrávání streamu.</div>';
+}
+async function recOpen(i){
+  const r=(window.stRecs||[])[i]; if(!r) return;
+  recName=r.name; $("rec_title").textContent=r.title+(r.part?` (část ${r.part})`:"");
+  $("rec_msg").textContent="Připravuji nahrávku…"; $("st_rec").classList.remove("hide"); $("st_empty").classList.add("hide");
+  $("rec_from").value=""; $("rec_to").value=""; $("rec_name").value="";
+  try{ const o=await api(`/api/recordings/${encodeURIComponent(r.name)}/open`,"POST");
+    const v=$("rec_video"); v.src=o.url; $("rec_msg").textContent=o.duration?`Délka ${fmtHMS(o.duration)}. Najdi moment, nastav začátek a konec a vytvoř klip.`:"";
+  }catch(e){ $("rec_msg").textContent=e.message; }
+  $("st_rec").scrollIntoView({behavior:"smooth",block:"nearest"});
+}
+function recClose(){ const v=$("rec_video"); v.pause(); v.removeAttribute("src"); v.load(); $("st_rec").classList.add("hide"); recName=null; if(typeof renderStream==="function") renderStream(); }
+function recMark(id){ $(id).value=fmtHMS(Math.floor($("rec_video").currentTime)); if(id==="rec_from"&&!$("rec_to").value) $("rec_to").value=fmtHMS(Math.floor($("rec_video").currentTime)+40); }
+async function recClip(){
+  if(!recName) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/clip`,"POST",{from:$("rec_from").value,to:$("rec_to").value,name:$("rec_name").value.trim()}); toast("Klip se vytváří, najdeš ho ve Frontě a pak v Klipech ze streamu"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
+}
+async function recAuto(){
+  if(!recName||!confirm("Z celé nahrávky se vyberou nejlepší momenty. Může to chvíli trvat. Pokračovat?")) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/auto`,"POST"); toast("Zpracovávám nahrávku, průběh je ve Frontě"); refresh(); }catch(e){ $("rec_msg").textContent=e.message; }
+}
+async function recDel(){
+  if(!recName||!confirm("Smazat tuhle nahrávku? Klipy, které už z ní vznikly, zůstanou.")) return;
+  try{ await api(`/api/recordings/${encodeURIComponent(recName)}/delete`,"POST"); recClose(); recLoad(); }catch(e){ $("rec_msg").textContent=e.message; }
+}
 let favLive={}, favTimer=null;
 async function favPoll(){
   clearTimeout(favTimer);
@@ -726,7 +773,7 @@ function renderStream(){
   const cands=(state.jobs||[]).filter(j=>j.kind==="live"&&(j.status==="running"||j.status==="watching"||(j.manual&&j.status==="done")));
   const run=cands.find(j=>j.status==="running")||cands.find(j=>j.status==="watching")||cands[0]||null;
   $("stbadge").classList.toggle("hide",!cands.some(j=>j.status==="running"));
-  if(!run){ $("st_empty").classList.remove("hide"); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
+  if(!run){ $("st_empty").classList.toggle("hide",!!recName); $("st_main").classList.add("hide"); if(stFrameSrc){ $("st_frame").src="about:blank"; $("st_twitch").innerHTML=""; stTw=null; stHlsStop(); stFrameSrc=""; } stJobId=null; return; }
   if(run.id!==stJobId){ stJobId=run.id; try{ $("st_delay").value=localStorage.getItem("st_delay")||0; }catch(e){} }
   $("st_empty").classList.add("hide"); $("st_main").classList.remove("hide");
   const wo=run.status==="watching"; $("st_watchbar").classList.toggle("hide",!wo); $("st_ctrls").classList.toggle("st_off",wo);
@@ -839,8 +886,8 @@ document.addEventListener("keydown",e=>{
 });
 document.addEventListener("fullscreenchange",()=>{ if(!document.fullscreenElement&&appFs&&!$("st_box").matches(":fullscreen")){ appFs=false; $("fsbtn").textContent="⛶ Celá obrazovka (F11)"; } });
 let capV=null, capF=null, capXv=0.5, capYv=0.82, capTimer=null;
-function capOpen(v,f){
-  capV=v; capF=f; capXv=0.5; capYv=0.82; $("cap_fw").value=100;
+function capOpen(v,f,t){
+  capV=v; capF=f; $("cap_name").value=t||""; capXv=0.5; capYv=0.82; $("cap_fw").value=100;
   const sub=(state&&state.defaults&&state.defaults.subtitles)||{};
   $("cap_style").innerHTML=$("s_style").innerHTML; $("cap_style").value=sub.style||"karaoke";
   $("cap_size").value=sub.size||70; $("cap_words").value=sub.words_per_line||3; $("cap_color").value=sub.highlight_color||"FFD400"; $("cap_upper").checked=!!sub.uppercase;
@@ -866,9 +913,13 @@ function capPrev(){ { const hw=Math.min(.5,+$("cap_fw").value/200); capXv=Math.m
   b.addEventListener("pointermove",e=>{ if(down) mv(e); });
   b.addEventListener("pointerup",()=>{ down=false; });
 })();
+async function capRename(){
+  const name=$("cap_name").value.trim(); if(!name){ $("cap_msg").textContent="Napiš název."; return; }
+  try{ await api("/api/clips/rename","POST",{vid:capV,file:capF,name}); toast("Klip přejmenován"); capClose(); }catch(e){ $("cap_msg").textContent=e.message; }
+}
 async function capApply(){
   $("cap_go").disabled=true; $("cap_msg").textContent="Vytvářím klip s titulky…";
-  try{ await api("/api/captions/apply","POST",{vid:capV,file:capF,x:capXv,y:capYv,fw:$("cap_fw").value/100,style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
+  try{ await api("/api/captions/apply","POST",{vid:capV,file:capF,name:$("cap_name").value.trim(),x:capXv,y:capYv,fw:$("cap_fw").value/100,style:$("cap_style").value,size:$("cap_size").value,words:$("cap_words").value,color:$("cap_color").value,upper:$("cap_upper").checked?1:0}); }
   catch(e){ $("cap_msg").textContent=e.message; $("cap_go").disabled=false; return; }
   capTimer=setInterval(async()=>{
     try{ const r=await api(`/api/captions/status?vid=${encodeURIComponent(capV)}&file=${encodeURIComponent(capF)}`);
@@ -924,7 +975,7 @@ async function loadClips(){
             <div class="reason">${esc(c.reason)}</div>
             <div class="actions" style="margin-top:auto">
               <a href="/media/${esc(v.id)}/${encodeURIComponent(c.file_cap||c.file)}?dl=1"><button class="small primary">${c.file_cap?"Stáhnout s titulky":"Stáhnout"}</button></a>
-              ${c.cwords&&c.cwords.length?`<button class="small" data-v="${esc(v.id)}" data-f="${esc(c.file)}" onclick="capOpen(this.dataset.v,this.dataset.f)">${c.file_cap?"Změnit titulky":"Přidat titulky"}</button>`:""}
+              ${c.cwords&&c.cwords.length?`<button class="small" data-v="${esc(v.id)}" data-f="${esc(c.file)}" data-t="${esc(c.title||"")}" onclick="capOpen(this.dataset.v,this.dataset.f,this.dataset.t)">${c.file_cap?"Změnit titulky":"Přidat titulky"}</button>`:""}
               ${c.file_cap?`<a href="/media/${esc(v.id)}/${encodeURIComponent(c.file)}?dl=1"><button class="small">Stáhnout bez titulků</button></a>`:""}
               <button class="small" onclick="copyText(${esc(JSON.stringify(c.title))})">Kopírovat název</button>
               ${state&&state.yt_connected&&!isEn(c)?`<button class="small" id="yt_${esc(v.id)}_${esc(c.file)}" onclick="ytUpload('${esc(v.id)}','${esc(c.file_cap||c.file)}')">Nahrát na YouTube</button>`:""}

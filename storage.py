@@ -54,6 +54,8 @@ def _children(gid, folder):
     for p in sorted(folder.iterdir()):
         if gid == "model" and not p.name.startswith("models--"):
             continue
+        if gid == "live" and p.name.endswith(".json"):
+            continue
         if gid == "log" and p.name not in _LOG_NAMES:
             continue
         out.append(p)
