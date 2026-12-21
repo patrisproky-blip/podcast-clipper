@@ -13,14 +13,56 @@ def _ydl_opts():
     return _base_opts() | {"skip_download": True, "noplaylist": True, "format": "best[height<=1080]/best"}
 
 
+def _http_json(url, data=None, headers=None):
+    import json
+    import urllib.request
+    h = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"} | (headers or {})
+    req = urllib.request.Request(url, data=json.dumps(data).encode() if data else None, headers=h)
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def _iso_ts(txt):
+    from datetime import datetime, timezone
+    t = str(txt).strip().replace("Z", "+00:00").replace(" ", "T")
+    d = datetime.fromisoformat(t)
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.timestamp()
+
+
+def stream_start(url):
+    """Kdy stream skutečně začal (unix čas) podle Twitche / Kicku, nebo None."""
+    import re
+    try:
+        m = re.match(r"https?://(?:[\w-]+\.)?twitch\.tv/(\w+)", url)
+        if m:
+            q = {"query": 'query{user(login:"%s"){stream{createdAt}}}' % m.group(1)}
+            d = _http_json("https://gql.twitch.tv/gql", q, {"Client-ID": "kimne78kx3ncx6brgo4mv6wki5h1ko", "Content-Type": "application/json"})
+            ts = (((d.get("data") or {}).get("user") or {}).get("stream") or {}).get("createdAt")
+            return _iso_ts(ts) if ts else None
+        m = re.match(r"https?://(?:www\.)?kick\.com/([\w-]+)", url)
+        if m:
+            d = _http_json(f"https://kick.com/api/v2/channels/{m.group(1)}/livestream")
+            ts = ((d.get("data") or {}).get("created_at"))
+            return _iso_ts(ts) if ts else None
+    except Exception:  # noqa: BLE001
+        return None
+    return None
+
+
 def probe(url):
     """Vrátí {live: bool, title, id}. Nikdy nevyhodí chybu (neznámé = ne živé)."""
     try:
         import yt_dlp
         with yt_dlp.YoutubeDL(_ydl_opts()) as ydl:
             info = ydl.extract_info(url, download=False)
-        return {"live": bool(info.get("is_live")) or info.get("live_status") == "is_live",
-                "start_ts": info.get("release_timestamp") or info.get("timestamp"),
+        is_live = bool(info.get("is_live")) or info.get("live_status") == "is_live"
+        st = info.get("release_timestamp") or info.get("timestamp")
+        if is_live and not (isinstance(st, (int, float)) and 0 < time.time() - st < 86400 * 2):
+            st = stream_start(url) or st        # Twitch / Kick: skutečný začátek vysílání
+        return {"live": is_live,
+                "start_ts": st,
                 "was_live": bool(info.get("was_live")) or info.get("live_status") in ("was_live", "post_live"),
                 "title": info.get("title") or url, "id": info.get("id") or ""}
     except Exception:  # noqa: BLE001

@@ -307,7 +307,7 @@ a:hover{text-decoration:underline}
         <button class="primary" onclick="stRecord('auto')">⏺ Nahrávat a dělat klipy automaticky</button><button onclick="stRecord('manual')">⏺ Nahrávat a klipy zadávat ručně</button><button class="danger" onclick="stStopWatch()">Ukončit sledování</button></div>
         <div id="st_ctrls" style="display:contents">
         <div class="card" style="padding:14px">
-          <div style="font-size:13px">Čas na stránce: <b id="st_clock" style="font-size:20px">0:00:00</b> <span id="st_mode" class="hint"></span></div>
+          <div style="font-size:13px"><span id="st_clock_l">Čas na stránce</span>: <b id="st_clock" style="font-size:20px">0:00:00</b> <span id="st_mode" class="hint"></span></div>
           <div style="font-size:13px;margin-top:4px">Čas přehrávače: <b id="st_ptime">nezjištěn</b></div>
           <div class="actions" style="margin-top:8px"><button class="small" id="st_sync_btn" onclick="stSyncPlayer()">Synchronizovat podle přehrávače</button></div>
           <div class="actions" style="margin-top:6px"><input id="st_sync_in" type="text" placeholder="nebo ručně (např. 1:12:05)" style="width:190px"><button class="small" onclick="stSyncManual()">Nastavit</button></div>
@@ -975,7 +975,8 @@ function renderStream(){
     stQualInit(run.embed);
   }
   $("st_note").textContent=run.embed?"Pokud se přehrávač nezobrazí (streamer zakázal vložení), použij „Otevřít v prohlížeči“. Klipy jde zadávat i tak.":"Tento web nemá vestavěný přehrávač, otevři stream v prohlížeči. Klipy jde zadávat i tak.";
-  $("st_mode").textContent=run.clock_mode==="auto"?"(zjištěno automaticky)":run.clock_mode==="manual"?"(synchronizováno)":"(od začátku nahrávání)";
+  $("st_clock_l").textContent=run.clock_mode==="auto"?"Čas od začátku streamu":"Čas na stránce";
+  $("st_mode").textContent=run.clock_mode==="auto"?"(přesně od začátku vysílání)":run.clock_mode==="manual"?"(synchronizováno)":"(od začátku nahrávání)";
   $("st_stop").classList.toggle("hide",run.status!=="running");
   const L=$("st_list"), reqs=run.requests||[];
   L.innerHTML=reqs.length?reqs.slice().reverse().map(r=>`${fmtHMS(r.from)} – ${fmtHMS(r.to)} ${r.done?"✓ odesláno ke zpracování":"čeká na nahrání"}`).join("<br>"):"Zatím žádné.";
