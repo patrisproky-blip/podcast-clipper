@@ -207,14 +207,15 @@ a:hover{text-decoration:underline}
   <div class="side-foot"><button class="small" id="fsbtn" onclick="appFull()" style="margin-bottom:8px;width:100%">⛶ Celá obrazovka (F11)</button><a id="updbanner" class="hide" target="_blank" rel="noopener" style="display:block;margin-bottom:8px;color:var(--accent);font-weight:600">Je dostupná nová verze</a><button id="updbtn" class="small primary hide" style="margin-bottom:8px" onclick="installUpdate()">Aktualizovat</button><span>Zavřením okna aplikace neskončí, běží dál na pozadí.</span><button class="small" onclick="quitApp()">Ukončit aplikaci</button></div>
 </aside>
 <main>
-  <h1 class="hero">Z podcastu udělejte svislá videa</h1>
-  <p class="lead">Vložte odkaz na YouTube. Aplikace najde nejlepší momenty a vyrobí z nich klipy s titulky pro TikTok, Shorts a Reels.</p>
+  <h1 class="hero" id="herot">Z podcastu udělejte svislá videa</h1>
+  <p class="lead" id="herop">Vložte odkaz na YouTube. Aplikace najde nejlepší momenty a vyrobí z nich klipy s titulky pro TikTok, Shorts a Reels.</p>
 
   <div id="keybanner" class="banner hide">
     <span><b>Ještě chybí API klíč Claude.</b> Máte zapnutý automatický výběr, který ho potřebuje. Nebo přepněte na ruční výběr zdarma.</span>
     <button class="primary small" onclick="showTab('settings')">Nastavit</button>
   </div>
 
+  <div id="topadd">
   <div class="addrow">
     <input id="url" type="text" placeholder="Odkaz na YouTube, Twitch nebo Kick (i běžící stream)" autocomplete="off" aria-label="Odkaz na YouTube video">
     <button class="primary" onclick="addJob()">Vytvořit klipy</button>
@@ -228,6 +229,7 @@ a:hover{text-decoration:underline}
     <div class="hint">Vyplníš-li čas, vytvoří se jen jeden klip z tohoto úseku (až 15 minut), a stáhne se jen on, takže je to rychlé i u dlouhého záznamu. Prázdné pole = aplikace vybere momenty sama.</div>
   </details>
   <div class="hint">Zpracování dlouhého dílu trvá od několika minut po desítky minut, podle výkonu počítače.</div>
+  </div>
 
   <div class="stage"><h2 id="stagetitle">Hotové klipy</h2></div>
 
@@ -507,6 +509,7 @@ function showTab(t){
   if(t==="settings") fillSettings(true);
   if(t==="storage") loadStorage();
   if(t==="stream"){ favLoad(); recLoad(); }
+  ["topadd","herot","herop"].forEach(i=>{ const e=$(i); if(e) e.classList.toggle("hide",t==="ytw"); });
   if(t==="ytw") ywChLoad();
   if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
 }
