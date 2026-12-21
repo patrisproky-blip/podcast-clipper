@@ -194,11 +194,18 @@ a:hover{text-decoration:underline}
 #tab-ytw .ysearch svg{flex:none;opacity:.5}
 #tab-ytw .ysearch input{flex:1;min-width:0;border:none;outline:none;background:transparent;box-shadow:none;font-size:15px;padding:9px 4px;color:var(--text)}
 #tab-ytw .ysearch button{width:auto;border-radius:10px;padding:9px 18px}
-#yw_msg{margin:0 4px 16px}
+#yw_msg{margin:0 4px 12px}
+.yhead{display:flex;align-items:center;justify-content:space-between;margin:4px 4px 12px;font-weight:600;font-size:16px}
+.yhead button{width:auto}
+.ypager{display:flex;align-items:center;justify-content:center;gap:14px;margin:20px 0 6px;color:var(--muted);font-size:13px}
+.ypager button{width:auto;border-radius:10px}
+.ycard .ch{display:flex;align-items:center;gap:6px}
+.ycard .ch img{width:18px;height:18px;border-radius:50%;object-fit:cover;flex:none}
 #yw_player{padding:18px;border-radius:18px;box-shadow:var(--shadow)}
 #yw_title{font-size:19px;line-height:1.3}
 #yw_video{border-radius:14px!important;box-shadow:0 6px 24px rgba(0,0,0,.25)}
-#yw_results{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+#yw_results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media (max-width:900px){#yw_results{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
 .ycard{background:var(--panel);border-radius:16px;overflow:hidden;cursor:pointer;box-shadow:var(--shadow);transition:transform .18s ease,box-shadow .18s ease}
 .ycard:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(0,0,0,.16)}
 .ycard .th{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#2c2c2e,#48484a)}
@@ -353,7 +360,9 @@ a:hover{text-decoration:underline}
       <video id="yw_video" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:12px;display:block"></video>
       <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select></div>
     </div>
+    <div id="yw_head" class="yhead"></div>
     <div id="yw_results"></div>
+    <div id="yw_pager" class="ypager"></div>
     </div>
   <div id="yw_chs" style="flex:0 0 220px;width:220px">
     <div class="yh">Kanály</div>
@@ -539,7 +548,7 @@ function showTab(t){
   if(t==="storage") loadStorage();
   if(t==="stream"){ favLoad(); recLoad(); }
   ["topadd","herot","herop"].forEach(i=>{ const e=$(i); if(e) e.classList.toggle("hide",t==="ytw"); });
-  if(t==="ytw") ywChLoad();
+  if(t==="ytw"){ ywChLoad(); if(!$("yw_results").children.length||$("yw_head").textContent.startsWith("Nové")) ywFeed(ywFeedPage); }
   if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
 }
 
@@ -866,7 +875,7 @@ const ywDur=s=>{ s=Math.floor(s||0); if(!s) return ""; const h=Math.floor(s/3600
 function ywCards(res){
   $("yw_results").innerHTML=res.map(v=>`<div class="ycard" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
     <div class="th"><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}</div>
-    <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title)}</div><div class="ch">${esc(v.channel)}</div></div></div>`).join("");
+    <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title)}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
 }
 
 async function ywChLoad(){
@@ -882,15 +891,34 @@ async function ywChAdd(){
 }
 async function ywChDel(u){ try{ await api("/api/ytw/channels","DELETE",{url:u}); ywChLoad(); }catch(e){} }
 async function ywChOpen(u){
-  $("yw_msg").textContent="Načítám videa kanálu…"; $("yw_results").innerHTML="";
+  $("yw_msg").textContent="Načítám videa kanálu…"; $("yw_results").innerHTML=""; $("yw_pager").innerHTML=""; $("yw_head").innerHTML=`<span>Kanál</span><button class="small" onclick="ywFeed(1)">← Zpět na nová videa</button>`;
   try{
     const r=await api("/api/ytw/channels/videos?url="+encodeURIComponent(u));
     $("yw_msg").textContent=r.name; ywCards(r.results); ywChLoad();
   }catch(e){ $("yw_msg").textContent=e.message; }
 }
+
+function ywAgo(ts){
+  const s=Math.max(0,Date.now()/1000-ts), m=Math.floor(s/60), h=Math.floor(s/3600), d=Math.floor(s/86400);
+  if(m<1) return "právě teď"; if(m<60) return `před ${m} min`; if(h<24) return `před ${h} h`;
+  if(d<30) return d===1?"včera":`před ${d} dny`; const mo=Math.floor(d/30); return mo<12?`před ${mo} měs.`:`před ${Math.floor(d/365)} r.`;
+}
+let ywFeedPage=1;
+async function ywFeed(page,force){
+  ywFeedPage=page||1; $("yw_pager").innerHTML=""; 
+  try{
+    const r=await api(`/api/ytw/feed?page=${ywFeedPage}${force?"&force=1":""}`);
+    if(!r.channels){ $("yw_head").innerHTML=""; $("yw_results").innerHTML=""; $("yw_msg").textContent="Přidej vpravo kanály, které sleduješ, a tady se ukážou jejich nová videa. Nahoře můžeš i hledat."; return; }
+    $("yw_msg").textContent="";
+    $("yw_head").innerHTML=`<span>Nové od sledovaných kanálů</span><button class="small" onclick="ywFeed(1,true)">↻ Obnovit</button>`;
+    if(!r.total){ $("yw_results").innerHTML=""; $("yw_msg").textContent="Zatím se nepodařilo načíst žádná videa (nebo nic nevyšlo)."; return; }
+    ywCards(r.results);
+    $("yw_pager").innerHTML=r.pages>1?`<button class="small" ${r.page<=1?"disabled":""} onclick="ywFeed(${r.page-1})">‹ Novější</button><span>Strana ${r.page} z ${r.pages}</span><button class="small" ${r.page>=r.pages?"disabled":""} onclick="ywFeed(${r.page+1})">Starší ›</button>`:"";
+  }catch(e){ $("yw_msg").textContent=e.message; }
+}
 async function ywSearch(){
   const q=$("yw_q").value.trim(); if(!q) return;
-  $("yw_msg").textContent="Hledám…"; $("yw_results").innerHTML="";
+  $("yw_msg").textContent="Hledám…"; $("yw_results").innerHTML=""; $("yw_pager").innerHTML=""; $("yw_head").innerHTML=`<span>Výsledky hledání</span><button class="small" onclick="ywFeed(1)">← Zpět na nová videa</button>`;
   try{
     const r=await api("/api/ytw/search?q="+encodeURIComponent(q));
     $("yw_msg").textContent=r.results.length?"":"Nic se nenašlo.";

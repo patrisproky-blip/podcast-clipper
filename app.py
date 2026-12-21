@@ -1166,19 +1166,19 @@ def _ytch_fetch(url, n=12):
     av = next((t for t in th if "avatar" in str(t.get("id", "")) and t.get("url")), None)
     if not av:      # jinak čtvercový obrázek
         av = next((t for t in th if t.get("url") and t.get("width") and t.get("width") == t.get("height")), None)
-    return name, ents, (av or {}).get("url", "")
+    return name, ents, (av or {}).get("url", ""), info.get("channel_id") or info.get("id") or ""
 
 
 def _ytch_refresh(urls):
     try:
         for u in urls:
             try:
-                _n, ents, av = _ytch_fetch(u, 8)
+                _n, ents, av, cid = _ytch_fetch(u, 8)
                 _ytch["latest"][u] = [e["id"] for e in ents]
                 st = load_settings()
                 for x in st.get("ytchannels") or []:       # synchronizace loga a názvu s originálem
-                    if x.get("url") == u and ((av and x.get("avatar") != av) or (_n and x.get("name") != _n)):
-                        x["avatar"] = av or x.get("avatar", ""); x["name"] = _n or x["name"]
+                    if x.get("url") == u and ((av and x.get("avatar") != av) or (_n and x.get("name") != _n) or (cid and x.get("cid") != cid)):
+                        x["avatar"] = av or x.get("avatar", ""); x["name"] = _n or x["name"]; x["cid"] = cid or x.get("cid", "")
                         save_settings(st)
             except Exception:  # noqa: BLE001
                 pass
@@ -1209,15 +1209,16 @@ def api_ytw_channels_add():
         return jsonify(error="Vlož odkaz na YouTube kanál (např. youtube.com/@jmeno) nebo @jmeno."), 400
     url = _ytch_url(url)
     try:
-        name, ents, av = _ytch_fetch(url)
+        name, ents, av, cid = _ytch_fetch(url)
     except Exception as e:  # noqa: BLE001
         return jsonify(error=f"Kanál se nepodařilo načíst: {str(e)[:160]}"), 502
     s = load_settings()
     lst = [x for x in (s.get("ytchannels") or []) if x.get("url") != url]
-    lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "avatar": av, "seen": [e["id"] for e in ents]})
+    lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "avatar": av, "cid": cid, "seen": [e["id"] for e in ents]})
     s["ytchannels"] = lst[-100:]
     save_settings(s)
     _ytch["latest"][url] = [e["id"] for e in ents]
+    _ytfeed["at"] = 0.0
     return jsonify(ok=True)
 
 
@@ -1238,7 +1239,7 @@ def api_ytw_channel_videos():
     if not ch:
         abort(404)
     try:
-        _n, ents, _av = _ytch_fetch(url)
+        _n, ents, _av, _cid = _ytch_fetch(url)
     except Exception as e:  # noqa: BLE001
         return jsonify(error=f"Videa kanálu se nepodařilo načíst: {str(e)[:160]}"), 502
     old = set(ch.get("seen") or [])
@@ -1248,6 +1249,68 @@ def api_ytw_channel_videos():
     return jsonify(name=ch["name"], results=[{"id": e["id"], "title": e.get("title") or "", "channel": ch["name"],
                                               "duration": e.get("duration") or 0, "new": e["id"] not in old,
                                               "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in ents])
+
+
+_ytfeed = {"at": 0.0, "items": []}
+
+
+def _ytfeed_one(ch):
+    """Poslední videa kanálu z veřejného RSS (s časem vydání)."""
+    import xml.etree.ElementTree as ET
+    cid = ch.get("cid")
+    if not cid:
+        return []
+    ns = {"a": "http://www.w3.org/2005/Atom", "y": "http://www.youtube.com/xml/schemas/2015"}
+    req = urllib.request.Request(f"https://www.youtube.com/feeds/videos.xml?channel_id={cid}", headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        root = ET.fromstring(r.read())
+    seen = set(ch.get("seen") or [])
+    out = []
+    for e in root.findall("a:entry", ns):
+        vid = (e.findtext("y:videoId", "", ns) or "").strip()
+        if not vid:
+            continue
+        try:
+            ts = datetime.datetime.fromisoformat(e.findtext("a:published", "", ns).replace("Z", "+00:00")).timestamp()
+        except Exception:  # noqa: BLE001
+            ts = 0
+        out.append({"id": vid, "title": e.findtext("a:title", "", ns) or "", "channel": ch["name"], "avatar": ch.get("avatar", ""),
+                    "published": ts, "new": vid not in seen, "duration": 0,
+                    "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
+    return out
+
+
+@app.get("/api/ytw/feed")
+def api_ytw_feed():
+    """Společný přehled nejnovějších videí ze všech sledovaných kanálů, po 6 na stránku."""
+    from concurrent.futures import ThreadPoolExecutor
+    chans = load_settings().get("ytchannels") or []
+    if time.time() - _ytfeed["at"] > 600 or request.args.get("force"):
+        def one(ch):
+            try:
+                if not ch.get("cid"):          # starší kanály: dohledat id kanálu
+                    ch["cid"] = _ytch_fetch(ch["url"], 1)[3]
+                    st = load_settings()
+                    for x in st.get("ytchannels") or []:
+                        if x.get("url") == ch["url"]:
+                            x["cid"] = ch["cid"]
+                    save_settings(st)
+                return _ytfeed_one(ch)
+            except Exception:  # noqa: BLE001
+                return []
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            items = [v for lst in ex.map(one, chans) for v in lst]
+        items.sort(key=lambda v: -v["published"])
+        _ytfeed.update(at=time.time(), items=items)
+    names = {c["name"] for c in chans}
+    items = [v for v in _ytfeed["items"] if v["channel"] in names]
+    per = 6
+    pages = max(1, -(-len(items) // per))
+    try:
+        page = min(max(1, int(request.args.get("page", 1))), pages)
+    except ValueError:
+        page = 1
+    return jsonify(results=items[(page - 1) * per: page * per], page=page, pages=pages, total=len(items), channels=len(chans))
 
 
 @app.get("/api/ytw/<vid>/info")
