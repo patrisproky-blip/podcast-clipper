@@ -47,16 +47,29 @@ INT_KEYS = ("clips_per_video", "min_clip_seconds", "max_clip_seconds", "check_in
 STR_KEYS = ("language", "whisper_model", "whisper_device", "selection_mode", "clip_style", "layout_mode", "stream_cam_corner", "encoder")
 
 
+_SET_CACHE = {"key": None, "val": {}}
+_CFG_BASE = {}
+
+
 def load_settings():
-    if SETTINGS_FILE.exists():
+    """Nastavení se čte z disku jen když se soubor změnil (volá se při každém dotazu UI)."""
+    import copy
+    try:
+        st = SETTINGS_FILE.stat()
+    except OSError:
+        return {}
+    key = (st.st_mtime_ns, st.st_size)
+    if _SET_CACHE["key"] != key:
         try:
-            return json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            _SET_CACHE["val"] = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
             return {}
-    return {}
+        _SET_CACHE["key"] = key
+    return copy.deepcopy(_SET_CACHE["val"])
 
 
 def save_settings(s):
+    _SET_CACHE["key"] = None
     SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
         SETTINGS_FILE.chmod(0o600)  # obsahuje API klíč
@@ -69,7 +82,10 @@ def has_api_key():
 
 
 def build_cfg():
-    cfg = config.load(str(resource("config.yaml")))
+    import copy
+    if not _CFG_BASE:
+        _CFG_BASE.update(config.load(str(resource("config.yaml"))))
+    cfg = copy.deepcopy(_CFG_BASE)
     cfg["work_dir"] = str(DATA / "work")
     cfg["output_dir"] = str(DATA / "Klipy")
     cfg["state_file"] = str(DATA / "state.json")
@@ -803,16 +819,17 @@ def index():
 @app.get("/api/state")
 def api_state():
     s = load_settings()
+    cfg = build_cfg()
     return jsonify({
         "has_api_key": has_api_key(),
-        "selection_mode": build_cfg()["selection_mode"],
+        "selection_mode": cfg["selection_mode"],
         "jobs": [_public_job(jobs[i]) for i in reversed(job_order) if i in jobs],
         "channels": load_channels(),
         "settings": {k: v for k, v in s.items() if k not in ("api_key", "gemini_key", "yt_client", "yt_token")},
         "has_gemini_key": bool(s.get("gemini_key")),
-        "output_dir": build_cfg()["output_dir"], "default_output_dir": str(DATA / "Klipy"),
+        "output_dir": cfg["output_dir"], "default_output_dir": str(DATA / "Klipy"),
         "yt_client": bool(s.get("yt_client")), "yt_connected": bool(s.get("yt_token")),
-        "defaults": build_cfg() | {"subtitles": build_cfg()["subtitles"]},
+        "defaults": cfg,
     })
 
 

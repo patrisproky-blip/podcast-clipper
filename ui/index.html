@@ -567,7 +567,7 @@ const IC={
  vol:'<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4z"/><path d="M15.2 8.4a5 5 0 0 1 0 7.2M17.6 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
  mute:'<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4z"/><path d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
  full:'<svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
-setInterval(()=>document.querySelectorAll(".pl input[type=range]").forEach(r=>{ const mn=+r.min||0, mx=+r.max||100; r.style.setProperty("--p",((r.value-mn)/(mx-mn)*100)+"%"); }),200);
+setInterval(()=>{ if(document.hidden||!(tab==="stream"||tab==="ytw")) return; document.querySelectorAll(".pl input[type=range]").forEach(r=>{ const mn=+r.min||0, mx=+r.max||100; r.style.setProperty("--p",((r.value-mn)/(mx-mn)*100)+"%"); }); },250);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let state = null, tab = "clips", lastDone = -1, settingsLoaded = false;
 
