@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import uuid
 import webbrowser
@@ -1064,6 +1065,159 @@ def api_recording_delete(sess):
         for x in (p["path"], Path(str(p["path"]) + ".json"), DATA / "live" / "_view" / (p["path"].stem + ".mp4")):
             x.unlink(missing_ok=True)
     return jsonify(ok=True)
+
+
+# ----------------------------------------------------------------- YouTube bez reklam (vlastní přehrávač)
+_ytw = {}      # id videa -> {"at", "title", "formats": {fid: {...}}, "allowed": set()}
+
+
+def _ytw_extract(url):
+    import yt_dlp
+    from downloader import _base_opts
+    opts = _base_opts() | {"skip_download": True, "noplaylist": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    best = {}
+    for f in info.get("formats") or []:
+        if f.get("vcodec") in (None, "none") or f.get("acodec") in (None, "none") or not f.get("url"):
+            continue            # jen proudy s obrazem i zvukem (bez slučování)
+        h = int(f.get("height") or 0)
+        proto = "hls" if str(f.get("protocol", "")).startswith("m3u8") else "http"
+        score = (str(f.get("vcodec", "")).startswith("avc1"), proto == "http", f.get("tbr") or 0)
+        if h and (h not in best or score > best[h][0]):
+            best[h] = (score, f, proto)
+    formats = {f"{h}p": {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": proto, "h": h}
+               for h, (_s, f, proto) in best.items()}
+    live = bool(info.get("is_live"))
+    if not formats and info.get("url"):      # živé vysílání: jeden hlavní proud
+        formats["auto"] = {"url": info["url"], "headers": info.get("http_headers") or {}, "proto": "hls", "h": 0}
+    return {"id": info.get("id"), "title": info.get("title") or "", "channel": info.get("uploader") or "",
+            "duration": info.get("duration") or 0, "live": live, "formats": formats, "at": time.time(), "allowed": set()}
+
+
+@app.get("/api/ytw/search")
+def api_ytw_search():
+    q = request.args.get("q", "").strip()
+    if not q:
+        return jsonify(error="Napiš hledaný text nebo vlož odkaz."), 400
+    try:
+        if YT_RE.match(q):
+            d = _ytw_extract(q)
+            _ytw[d["id"]] = d
+            return jsonify(results=[{"id": d["id"], "title": d["title"], "channel": d["channel"], "duration": d["duration"],
+                                     "thumb": f"https://i.ytimg.com/vi/{d['id']}/mqdefault.jpg"}])
+        import yt_dlp
+        from downloader import _base_opts
+        with yt_dlp.YoutubeDL(_base_opts() | {"skip_download": True, "extract_flat": True}) as ydl:
+            info = ydl.extract_info(f"ytsearch10:{q}", download=False)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(error=f"Hledání se nepovedlo: {str(e)[:160]}"), 502
+    res = [{"id": e["id"], "title": e.get("title") or "", "channel": e.get("uploader") or e.get("channel") or "",
+            "duration": e.get("duration") or 0, "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"}
+           for e in (info.get("entries") or []) if e and e.get("id")]
+    return jsonify(results=res)
+
+
+@app.get("/api/ytw/<vid>/info")
+def api_ytw_info(vid):
+    if not re.fullmatch(r"[\w-]{6,20}", vid):
+        abort(404)
+    d = _ytw.get(vid)
+    if not d or time.time() - d["at"] > 1800:
+        try:
+            d = _ytw[vid] = _ytw_extract(f"https://www.youtube.com/watch?v={vid}")
+        except Exception as e:  # noqa: BLE001
+            return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
+    qs = [{"q": k, "proto": d["formats"][k]["proto"]} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
+    return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
+                   url=f"https://www.youtube.com/watch?v={vid}")
+
+
+def _ytw_get(vid, fid):
+    d = _ytw.get(vid)
+    if not d or fid not in d["formats"]:
+        abort(404)
+    return d, d["formats"][fid]
+
+
+def _ytw_open(url, headers, rng=None):
+    h = dict(headers)
+    if rng:
+        h["Range"] = rng
+    return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=20)
+
+
+@app.get("/api/ytw/<vid>/<fid>/s")
+def api_ytw_stream(vid, fid):
+    d, f = _ytw_get(vid, fid)
+    if f["proto"] == "hls":
+        try:
+            with _ytw_open(f["url"], f["headers"]) as r:
+                text = r.read().decode("utf-8", "replace")
+        except Exception:  # noqa: BLE001
+            abort(502)
+        d["allowed"].add(f["url"])
+        return app.response_class(_ytw_rewrite(text, f["url"], vid, fid, d["allowed"]), mimetype="application/vnd.apple.mpegurl")
+    try:
+        r = _ytw_open(f["url"], f["headers"], request.headers.get("Range"))
+    except urllib.error.HTTPError as e:
+        if e.code == 416:
+            abort(416)
+        abort(502)
+    except Exception:  # noqa: BLE001
+        abort(502)
+    hdrs = {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "content-length", "content-range", "accept-ranges")}
+
+    def gen():
+        try:
+            while True:
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            r.close()
+    return app.response_class(gen(), status=r.status, headers=hdrs)
+
+
+def _ytw_rewrite(text, base, vid, fid, allowed):
+    import base64
+    from urllib.parse import urljoin
+
+    def wrap(u):
+        full = urljoin(base, u)
+        allowed.add(full)
+        return f"/api/ytw/{vid}/{fid}/p?u=" + base64.urlsafe_b64encode(full.encode()).decode()
+
+    out = []
+    for line in text.splitlines():
+        if not line.strip():
+            out.append(line)
+        elif line.startswith("#"):
+            out.append(re.sub(r'URI="([^"]+)"', lambda m: f'URI="{wrap(m.group(1))}"', line))
+        else:
+            out.append(wrap(line.strip()))
+    return "\n".join(out) + "\n"
+
+
+@app.get("/api/ytw/<vid>/<fid>/p")
+def api_ytw_part(vid, fid):
+    import base64
+    d, f = _ytw_get(vid, fid)
+    try:
+        url = base64.urlsafe_b64decode(request.args.get("u", "").encode()).decode()
+    except Exception:  # noqa: BLE001
+        abort(400)
+    if url not in d["allowed"] or not url.startswith("http"):
+        abort(403)
+    try:
+        with _ytw_open(url, f["headers"]) as r:
+            body = r.read()
+    except Exception:  # noqa: BLE001
+        abort(502)
+    if body[:7] == b"#EXTM3U":
+        return app.response_class(_ytw_rewrite(body.decode("utf-8", "replace"), url, vid, fid, d["allowed"]), mimetype="application/vnd.apple.mpegurl")
+    return app.response_class(body, mimetype="application/octet-stream")
 
 
 # ----------------------------------------------------------------- vlastní přehrávač (Kick)

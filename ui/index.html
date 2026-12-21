@@ -189,6 +189,7 @@ a:hover{text-decoration:underline}
   <button class="tab" data-tab="live" onclick="showTab('live')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" stroke-linejoin="round"/><path d="m10 9.5 5 2.5-5 2.5z" fill="currentColor"/></svg>Klipy ze streamu<span id="cnt_live" class="hint" style="margin-left:5px"></span></button>
   <button class="tab" data-tab="queue" onclick="showTab('queue')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h9"/></svg>Fronta<span id="qbadge" class="badge hide">0</span></button>
   <button class="tab" data-tab="stream" onclick="showTab('stream')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M10 9l5 3-5 3z"/><path d="M8 21h8"/></svg>Sledování streamu<span id="stbadge" class="badge hide">●</span></button>
+  <button class="tab" data-tab="ytw" onclick="showTab('ytw')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="4"/><path d="M10.5 9.5v5l4-2.5z"/></svg><span>YouTube</span></button>
   <button class="tab" data-tab="storage" onclick="showTab('storage')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg><span>Úložiště</span></button>
   <button class="tab" data-tab="channels" onclick="showTab('channels')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="m9 3.5 3 3.5 3-3.5"/></svg>Kanály</button>
   <button class="tab" data-tab="settings" onclick="showTab('settings')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"/></svg>Nastavení</button>
@@ -298,6 +299,18 @@ a:hover{text-decoration:underline}
       <div id="st_rec_list"></div>
     </div>
     </div>
+  </section>
+
+  <section id="tab-ytw" class="hide">
+    <div id="yw_search" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><input id="yw_q" placeholder="Hledej na YouTube nebo vlož odkaz na video" style="flex:1 1 280px" onkeydown="if(event.key==='Enter')ywSearch()"><button class="primary" onclick="ywSearch()">Hledat</button></div>
+    <div class="hint" id="yw_msg" style="margin-bottom:10px">Videa se přehrávají ve vlastním přehrávači, bez reklam. Kvalita je omezená na to, co YouTube nabízí s obrazem i zvukem dohromady (obvykle 360p až 720p, někdy i víc).</div>
+    <div id="yw_player" class="card hide" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
+      <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
+      <video id="yw_video" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:12px;display:block"></video>
+      <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select><button class="primary" onclick="ywClips()">Vytvořit klipy z tohoto videa</button></div>
+    </div>
+    <div id="yw_results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px"></div>
   </section>
 
   <section id="tab-storage" class="hide">
@@ -469,13 +482,14 @@ async function api(path, method="GET", body){
   return data;
 }
 function showTab(t){
-  tab=t; $("stagetitle").textContent={clips:"Klipy z videí",live:"Klipy ze streamu",queue:"Fronta",stream:"Sledování streamu",storage:"Úložiště",channels:"Sledované kanály",settings:"Nastavení"}[t];
+  tab=t; $("stagetitle").textContent={clips:"Klipy z videí",live:"Klipy ze streamu",queue:"Fronta",stream:"Sledování streamu",ytw:"YouTube bez reklam",storage:"Úložiště",channels:"Sledované kanály",settings:"Nastavení"}[t];
   document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b.dataset.tab===t));
-  ["clips","live","queue","stream","storage","channels","settings"].forEach(n=>$("tab-"+n).classList.toggle("hide",n!==t));
+  ["clips","live","queue","stream","ytw","storage","channels","settings"].forEach(n=>$("tab-"+n).classList.toggle("hide",n!==t));
   if(["clips","live"].includes(t)) loadClips();
   if(t==="settings") fillSettings(true);
   if(t==="storage") loadStorage();
   if(t==="stream"){ favLoad(); recLoad(); }
+  if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
 }
 
 async function addJob(){
@@ -795,6 +809,53 @@ async function favDel(i){ const f=(window.stFavs||[])[i]; if(f&&confirm(`Odebrat
 async function favGo(i){
   const f=(window.stFavs||[])[i]; if(!f) return;
   try{ await api("/api/jobs","POST",{url:f.url,live_mode:"watch"}); toast("Sleduji "+f.name); refresh(); }catch(e){ alert(e.message); }
+}
+let ywInfo=null, ywHls=null, ywT=0;
+const ywDur=s=>{ s=Math.floor(s||0); if(!s) return ""; const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
+async function ywSearch(){
+  const q=$("yw_q").value.trim(); if(!q) return;
+  $("yw_msg").textContent="Hledám…"; $("yw_results").innerHTML="";
+  try{
+    const r=await api("/api/ytw/search?q="+encodeURIComponent(q));
+    $("yw_msg").textContent=r.results.length?"":"Nic se nenašlo.";
+    $("yw_results").innerHTML=r.results.map(v=>`<div class="card" style="padding:0;overflow:hidden;cursor:pointer" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
+      <div style="position:relative;aspect-ratio:16/9;background:#000"><img src="${esc(v.thumb)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">${v.duration?`<span style="position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:2px 6px;border-radius:5px">${ywDur(v.duration)}</span>`:""}</div>
+      <div style="padding:10px 12px"><div style="font-weight:600;font-size:14px;line-height:1.3;max-height:2.6em;overflow:hidden">${esc(v.title)}</div><div class="hint" style="margin-top:4px">${esc(v.channel)}</div></div></div>`).join("");
+    if(r.results.length===1&&/^https?:/.test(q)) ywOpen(r.results[0].id);
+  }catch(e){ $("yw_msg").textContent=e.message; }
+}
+function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load(); }
+async function ywOpen(id){
+  ywStop(); $("yw_player").classList.remove("hide"); $("yw_title").textContent="Načítám…"; $("yw_chan").textContent="";
+  $("yw_player").scrollIntoView({behavior:"smooth",block:"nearest"});
+  try{
+    const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
+    $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":"");
+    // výchozí kvalita: nejvyšší do 1080p
+    const pick=i.qualities.find(q=>parseInt(q.q)<=1080)||i.qualities[0];
+    $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)}</option>`).join("");
+    if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
+    $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
+  }catch(e){ $("yw_title").textContent=e.message; }
+}
+function ywPlay(q,t,auto){
+  const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop();
+  const src=`/api/ytw/${encodeURIComponent(ywInfo.id)}/${encodeURIComponent(q)}/s`;
+  const go=()=>{ v.currentTime=t||0; if(auto) v.play().catch(()=>{}); };
+  if(meta&&meta.proto==="hls"){
+    const start=()=>{
+      if(window.Hls&&Hls.isSupported()){ ywHls=new Hls(); ywHls.loadSource(src); ywHls.attachMedia(v); v.onloadedmetadata=go; }
+      else if(v.canPlayType("application/vnd.apple.mpegurl")){ v.src=src; v.onloadedmetadata=go; }
+      else $("yw_chan").textContent="Tenhle proud se nepodařilo přehrát.";
+    };
+    if(window.Hls) start(); else { const sc=document.createElement("script"); sc.src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"; sc.onload=start; sc.onerror=()=>{ $("yw_chan").textContent="Nepodařilo se načíst přehrávač (chybí připojení k internetu)."; }; document.head.appendChild(sc); }
+  } else { v.src=src; v.onloadedmetadata=go; }
+}
+function ywQuality(q){ const v=$("yw_video"); const t=v.currentTime, was=!v.paused; ywPlay(q,t,was); }
+function ywClose(){ ywStop(); $("yw_player").classList.add("hide"); ywInfo=null; }
+async function ywClips(){
+  if(!ywInfo) return;
+  try{ await api("/api/jobs","POST",{url:ywInfo.url}); toast("Video je ve frontě, klipy vzniknou ve Frontě a pak v Klipech z videí"); refresh(); }catch(e){ alert(e.message); }
 }
 async function stWatchOnly(){
   const url=$("st_watch_url").value.trim(); if(!url) return;
