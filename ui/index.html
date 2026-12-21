@@ -189,6 +189,34 @@ a:hover{text-decoration:underline}
 #st_frame,#st_twitch,#st_twitch iframe{width:100%;height:100%;border:0;display:block}
 #st_box:fullscreen{border-radius:0}
 @media(max-width:980px){#st_main{grid-template-columns:1fr}}
+
+#tab-ytw .ysearch{display:flex;align-items:center;gap:8px;background:var(--panel);border-radius:14px;padding:6px 6px 6px 16px;box-shadow:var(--shadow);margin-bottom:12px}
+#tab-ytw .ysearch svg{flex:none;opacity:.5}
+#tab-ytw .ysearch input{flex:1;min-width:0;border:none;outline:none;background:transparent;box-shadow:none;font-size:15px;padding:9px 4px;color:var(--text)}
+#tab-ytw .ysearch button{width:auto;border-radius:10px;padding:9px 18px}
+#yw_msg{margin:0 4px 16px}
+#yw_player{padding:18px;border-radius:18px;box-shadow:var(--shadow)}
+#yw_title{font-size:19px;line-height:1.3}
+#yw_video{border-radius:14px!important;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+#yw_results{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px}
+.ycard{background:var(--panel);border-radius:16px;overflow:hidden;cursor:pointer;box-shadow:var(--shadow);transition:transform .18s ease,box-shadow .18s ease}
+.ycard:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(0,0,0,.16)}
+.ycard .th{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#2c2c2e,#48484a)}
+.ycard .th img{width:100%;height:100%;object-fit:cover;display:block}
+.ycard .th b{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.ycard .tx{padding:12px 14px 14px}
+.ycard .tt{font-weight:600;font-size:14px;line-height:1.35;max-height:2.7em;overflow:hidden}
+.ycard .ch{color:var(--muted);font-size:12px;margin-top:6px}
+.ycard .nw{display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff3b30;margin-right:6px;box-shadow:0 0 6px rgba(255,59,48,.6)}
+#yw_chs{background:var(--panel);border-radius:18px;padding:14px 10px;box-shadow:var(--shadow);position:sticky;top:16px}
+#yw_chs .yh{font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:0 8px 8px}
+#yw_chlist .fav{padding:7px 8px;border-radius:10px}
+#yw_chlist .fn{gap:10px}
+#yw_chlist .av{flex:none;width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+#yw_chlist .fn em{font-size:13.5px}
+#yw_chs .yadd{display:flex;gap:6px;margin-top:10px;padding:0 4px}
+#yw_chs .yadd input{flex:1;min-width:0;border:none;outline:none;background:var(--raised);color:var(--text);border-radius:10px;font-size:13px;padding:8px 10px}
+#yw_chs .yadd button{width:34px;border-radius:10px;padding:0}
 </style>
 </head>
 <body>
@@ -316,20 +344,20 @@ a:hover{text-decoration:underline}
 
   <section id="tab-ytw" class="hide">
   <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1 1 520px;min-width:0">
-    <div id="yw_search" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><input id="yw_q" placeholder="Hledej na YouTube nebo vlož odkaz na video" style="flex:1 1 280px" onkeydown="if(event.key==='Enter')ywSearch()"><button class="primary" onclick="ywSearch()">Hledat</button></div>
-    <div class="hint" id="yw_msg" style="margin-bottom:10px">Videa se přehrávají ve vlastním přehrávači, bez reklam, v nejvyšší dostupné kvalitě.</div>
+    <div id="yw_search" class="ysearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="yw_q" placeholder="Hledej na YouTube nebo vlož odkaz na video" onkeydown="if(event.key==='Enter')ywSearch()"><button class="primary" onclick="ywSearch()">Hledat</button></div>
+    <div class="hint" id="yw_msg">Videa se přehrávají ve vlastním přehrávači, bez reklam, v nejvyšší dostupné kvalitě.</div>
     <div id="yw_player" class="card hide" style="margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
       <video id="yw_video" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:12px;display:block"></video>
       <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select></div>
     </div>
-    <div id="yw_results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px"></div>
+    <div id="yw_results"></div>
     </div>
   <div id="yw_chs" style="flex:0 0 220px;width:220px">
-    <div style="font-weight:600;font-size:13px;color:var(--muted);margin-bottom:8px">Kanály</div>
+    <div class="yh">Kanály</div>
     <div id="yw_chlist"></div>
-    <div style="display:flex;gap:6px;margin-top:10px"><input id="yw_churl" placeholder="@kanal nebo odkaz" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')ywChAdd()"><button class="small" style="width:auto" onclick="ywChAdd()">+</button></div>
+    <div class="yadd"><input id="yw_churl" placeholder="@kanal nebo odkaz" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')ywChAdd()"><button class="small" onclick="ywChAdd()">+</button></div>
   </div></div>
   </section>
 
@@ -835,15 +863,15 @@ async function favGo(i){
 let ywInfo=null, ywHls=null, ywT=0;
 const ywDur=s=>{ s=Math.floor(s||0); if(!s) return ""; const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
 function ywCards(res){
-    $("yw_results").innerHTML=res.map(v=>`<div class="card" style="padding:0;overflow:hidden;cursor:pointer" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
-      <div style="position:relative;aspect-ratio:16/9;background:#000"><img src="${esc(v.thumb)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">${v.duration?`<span style="position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:2px 6px;border-radius:5px">${ywDur(v.duration)}</span>`:""}</div>
-      <div style="padding:10px 12px"><div style="font-weight:600;font-size:14px;line-height:1.3;max-height:2.6em;overflow:hidden">${v.new?'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff3b30;margin-right:6px"></span>':""}${esc(v.title)}</div><div class="hint" style="margin-top:4px">${esc(v.channel)}</div></div></div>`).join("");
+  $("yw_results").innerHTML=res.map(v=>`<div class="ycard" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
+    <div class="th"><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}</div>
+    <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title)}</div><div class="ch">${esc(v.channel)}</div></div></div>`).join("");
 }
 
 async function ywChLoad(){
   try{
     const l=await api("/api/ytw/channels");
-    $("yw_chlist").innerHTML=l.length?l.map(c=>`<div class="fav" data-u="${esc(c.url)}" onclick="ywChOpen(this.dataset.u)" title="${esc(c.name)}"><span class="fn"><em>${esc(c.name)}</em><b class="dot ${c.new?"on":""}" title="${c.new?c.new+" nových videí":""}"></b></span><i onclick="event.stopPropagation();ywChDel(this.parentNode.dataset.u)" title="Odebrat">×</i></div>`).join(""):'<div class="hint">Zatím žádné. Přidej kanál a rozsvítí se tečka, když vydá nové video.</div>';
+    $("yw_chlist").innerHTML=l.length?l.map(c=>`<div class="fav" data-u="${esc(c.url)}" onclick="ywChOpen(this.dataset.u)" title="${esc(c.name)}"><span class="fn"><span class="av" style="background:hsl(${[...c.name].reduce((a,ch)=>a+ch.charCodeAt(0),0)*47%360},55%,50%)">${esc((c.name[0]||"?").toUpperCase())}</span><em>${esc(c.name)}</em><b class="dot ${c.new?"on":""}" title="${c.new?c.new+" nových videí":""}"></b></span><i onclick="event.stopPropagation();ywChDel(this.parentNode.dataset.u)" title="Odebrat">×</i></div>`).join(""):'<div class="hint">Zatím žádné. Přidej kanál a rozsvítí se tečka, když vydá nové video.</div>';
   }catch(e){}
 }
 async function ywChAdd(){
