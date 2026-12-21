@@ -1137,6 +1137,110 @@ def api_ytw_search():
     return jsonify(results=res)
 
 
+YT_CHAN_RE = re.compile(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/(?:@[\w.\-%]+|channel/[\w-]+|c/[\w.\-%]+|user/[\w.\-%]+)")
+_ytch = {"at": 0.0, "busy": False, "latest": {}}      # url kanálu -> poslední id videí
+
+
+def _ytch_url(u):
+    u = u.strip()
+    if u.startswith("@"):
+        u = "https://www.youtube.com/" + u
+    if not u.startswith("http"):
+        u = "https://" + u
+    u = u.split("?")[0].rstrip("/")
+    for tail in ("/videos", "/featured", "/streams", "/shorts", "/live"):
+        if u.endswith(tail):
+            u = u[: -len(tail)]
+    return u
+
+
+def _ytch_fetch(url, n=12):
+    import yt_dlp
+    from downloader import _base_opts
+    with yt_dlp.YoutubeDL(_base_opts() | {"skip_download": True, "extract_flat": True, "playlistend": n}) as ydl:
+        info = ydl.extract_info(url + "/videos", download=False)
+    ents = [e for e in (info.get("entries") or []) if e and e.get("id")]
+    name = info.get("uploader") or info.get("channel") or info.get("title") or ""
+    name = re.sub(r"\s*-\s*Videos$", "", name)
+    return name, ents
+
+
+def _ytch_refresh(urls):
+    try:
+        for u in urls:
+            try:
+                _n, ents = _ytch_fetch(u, 8)
+                _ytch["latest"][u] = [e["id"] for e in ents]
+            except Exception:  # noqa: BLE001
+                pass
+        _ytch["at"] = time.time()
+    finally:
+        _ytch["busy"] = False
+
+
+@app.get("/api/ytw/channels")
+def api_ytw_channels():
+    lst = load_settings().get("ytchannels") or []
+    urls = [x["url"] for x in lst]
+    if urls and not _ytch["busy"] and time.time() - _ytch["at"] > 600:
+        _ytch["busy"] = True
+        threading.Thread(target=_ytch_refresh, args=(urls,), daemon=True).start()
+    out = []
+    for x in lst:
+        latest = _ytch["latest"].get(x["url"])
+        new = len([i for i in latest if i not in set(x.get("seen") or [])]) if latest is not None else 0
+        out.append({"name": x["name"], "url": x["url"], "new": new})
+    return jsonify(out)
+
+
+@app.post("/api/ytw/channels")
+def api_ytw_channels_add():
+    url = str((request.get_json(silent=True) or {}).get("url", "")).strip()
+    if not (url.startswith("@") or YT_CHAN_RE.match(url)):
+        return jsonify(error="Vlož odkaz na YouTube kanál (např. youtube.com/@jmeno) nebo @jmeno."), 400
+    url = _ytch_url(url)
+    try:
+        name, ents = _ytch_fetch(url)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(error=f"Kanál se nepodařilo načíst: {str(e)[:160]}"), 502
+    s = load_settings()
+    lst = [x for x in (s.get("ytchannels") or []) if x.get("url") != url]
+    lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "seen": [e["id"] for e in ents]})
+    s["ytchannels"] = lst[-100:]
+    save_settings(s)
+    _ytch["latest"][url] = [e["id"] for e in ents]
+    return jsonify(ok=True)
+
+
+@app.delete("/api/ytw/channels")
+def api_ytw_channels_del():
+    url = str((request.get_json(silent=True) or {}).get("url", ""))
+    s = load_settings()
+    s["ytchannels"] = [x for x in (s.get("ytchannels") or []) if x.get("url") != url]
+    save_settings(s)
+    return jsonify(ok=True)
+
+
+@app.get("/api/ytw/channels/videos")
+def api_ytw_channel_videos():
+    url = request.args.get("url", "")
+    s = load_settings()
+    ch = next((x for x in (s.get("ytchannels") or []) if x.get("url") == url), None)
+    if not ch:
+        abort(404)
+    try:
+        _n, ents = _ytch_fetch(url)
+    except Exception as e:  # noqa: BLE001
+        return jsonify(error=f"Videa kanálu se nepodařilo načíst: {str(e)[:160]}"), 502
+    old = set(ch.get("seen") or [])
+    ch["seen"] = [e["id"] for e in ents]
+    save_settings(s)
+    _ytch["latest"][url] = ch["seen"]
+    return jsonify(name=ch["name"], results=[{"id": e["id"], "title": e.get("title") or "", "channel": ch["name"],
+                                              "duration": e.get("duration") or 0, "new": e["id"] not in old,
+                                              "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in ents])
+
+
 @app.get("/api/ytw/<vid>/info")
 def api_ytw_info(vid):
     if not re.fullmatch(r"[\w-]{6,20}", vid):

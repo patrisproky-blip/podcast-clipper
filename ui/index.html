@@ -140,18 +140,29 @@ a:hover{text-decoration:underline}
 .st_left{flex:1 1 auto;min-width:0}
 #st_favs{flex:0 0 160px;position:sticky;top:12px;font-size:13.5px}
 #st_favs .favh{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px 8px}
+#yw_chs .favh{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px 8px}
 #st_favs .fav{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 8px;border-radius:8px;cursor:pointer}
+#yw_chs .fav{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:7px 8px;border-radius:8px;cursor:pointer}
 #st_favs .fav:hover{background:var(--raised,rgba(128,128,128,.12))}
+#yw_chs .fav:hover{background:var(--raised,rgba(128,128,128,.12))}
 #st_favs .fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#yw_chs .fav span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #st_favs .fn{display:flex;align-items:center;gap:8px;min-width:0}
+#yw_chs .fn{display:flex;align-items:center;gap:8px;min-width:0}
 #st_favs .fn em{font-style:normal;overflow:hidden;text-overflow:ellipsis}
+#yw_chs .fn em{font-style:normal;overflow:hidden;text-overflow:ellipsis}
 #st_favs .pf{flex:0 0 auto;width:18px;height:18px;border-radius:5px;color:#fff;font-size:10px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 #st_favs .pf.tw{background:#9146ff}#st_favs .pf.ki{background:#2bbf3a}#st_favs .pf.yt{background:#ff0033;font-size:8px}
 #st_favs .dot{flex:0 0 auto;display:inline-block;width:8px;height:8px;border-radius:50%;background:transparent}
+#yw_chs .dot{flex:0 0 auto;display:inline-block;width:8px;height:8px;border-radius:50%;background:transparent}
 #st_favs .dot.on{background:#ff3b30;box-shadow:0 0 6px rgba(255,59,48,.7)}
+#yw_chs .dot.on{background:#ff3b30;box-shadow:0 0 6px rgba(255,59,48,.7)}
 #st_favs .fav i{font-style:normal;opacity:0;color:var(--muted);padding:0 4px}
+#yw_chs .fav i{font-style:normal;opacity:0;color:var(--muted);padding:0 4px}
 #st_favs .fav:hover i{opacity:1}
+#yw_chs .fav:hover i{opacity:1}
 #st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
+#yw_chs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
 #st_favs input{width:100%;box-sizing:border-box}
 #rec_box button,#rec_box select{width:auto;flex:0 0 auto;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:13px}
 #rec_box select option{color:#000}
@@ -302,8 +313,9 @@ a:hover{text-decoration:underline}
   </section>
 
   <section id="tab-ytw" class="hide">
+  <div style="display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1 1 520px;min-width:0">
     <div id="yw_search" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><input id="yw_q" placeholder="Hledej na YouTube nebo vlož odkaz na video" style="flex:1 1 280px" onkeydown="if(event.key==='Enter')ywSearch()"><button class="primary" onclick="ywSearch()">Hledat</button></div>
-    <div class="hint" id="yw_msg" style="margin-bottom:10px">Videa se přehrávají ve vlastním přehrávači, bez reklam. Kvalita je omezená na to, co YouTube nabízí s obrazem i zvukem dohromady (obvykle 360p až 720p, někdy i víc).</div>
+    <div class="hint" id="yw_msg" style="margin-bottom:10px">Videa se přehrávají ve vlastním přehrávači, bez reklam, v nejvyšší dostupné kvalitě.</div>
     <div id="yw_player" class="card hide" style="margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
@@ -311,6 +323,12 @@ a:hover{text-decoration:underline}
       <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select></div>
     </div>
     <div id="yw_results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px"></div>
+    </div>
+  <div id="yw_chs" style="flex:0 0 220px;width:220px">
+    <div style="font-weight:600;font-size:13px;color:var(--muted);margin-bottom:8px">Kanály</div>
+    <div id="yw_chlist"></div>
+    <div style="display:flex;gap:6px;margin-top:10px"><input id="yw_churl" placeholder="@kanal nebo odkaz" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')ywChAdd()"><button class="small" style="width:auto" onclick="ywChAdd()">+</button></div>
+  </div></div>
   </section>
 
   <section id="tab-storage" class="hide">
@@ -489,6 +507,7 @@ function showTab(t){
   if(t==="settings") fillSettings(true);
   if(t==="storage") loadStorage();
   if(t==="stream"){ favLoad(); recLoad(); }
+  if(t==="ytw") ywChLoad();
   if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
 }
 
@@ -812,15 +831,37 @@ async function favGo(i){
 }
 let ywInfo=null, ywHls=null, ywT=0;
 const ywDur=s=>{ s=Math.floor(s||0); if(!s) return ""; const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
+function ywCards(res){
+    $("yw_results").innerHTML=res.map(v=>`<div class="card" style="padding:0;overflow:hidden;cursor:pointer" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
+      <div style="position:relative;aspect-ratio:16/9;background:#000"><img src="${esc(v.thumb)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">${v.duration?`<span style="position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:2px 6px;border-radius:5px">${ywDur(v.duration)}</span>`:""}</div>
+      <div style="padding:10px 12px"><div style="font-weight:600;font-size:14px;line-height:1.3;max-height:2.6em;overflow:hidden">${v.new?'<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#ff3b30;margin-right:6px"></span>':""}${esc(v.title)}</div><div class="hint" style="margin-top:4px">${esc(v.channel)}</div></div></div>`).join("");
+}
+
+async function ywChLoad(){
+  try{
+    const l=await api("/api/ytw/channels");
+    $("yw_chlist").innerHTML=l.length?l.map(c=>`<div class="fav" data-u="${esc(c.url)}" onclick="ywChOpen(this.dataset.u)" title="${esc(c.name)}"><span class="fn"><em>${esc(c.name)}</em><b class="dot ${c.new?"on":""}" title="${c.new?c.new+" nových videí":""}"></b></span><i onclick="event.stopPropagation();ywChDel(this.parentNode.dataset.u)" title="Odebrat">×</i></div>`).join(""):'<div class="hint">Zatím žádné. Přidej kanál a rozsvítí se tečka, když vydá nové video.</div>';
+  }catch(e){}
+}
+async function ywChAdd(){
+  const u=$("yw_churl").value.trim(); if(!u) return;
+  try{ toast("Načítám kanál…"); await api("/api/ytw/channels","POST",{url:u}); $("yw_churl").value=""; ywChLoad(); }catch(e){ toast(e.message); }
+}
+async function ywChDel(u){ try{ await api("/api/ytw/channels","DELETE",{url:u}); ywChLoad(); }catch(e){} }
+async function ywChOpen(u){
+  $("yw_msg").textContent="Načítám videa kanálu…"; $("yw_results").innerHTML="";
+  try{
+    const r=await api("/api/ytw/channels/videos?url="+encodeURIComponent(u));
+    $("yw_msg").textContent=r.name; ywCards(r.results); ywChLoad();
+  }catch(e){ $("yw_msg").textContent=e.message; }
+}
 async function ywSearch(){
   const q=$("yw_q").value.trim(); if(!q) return;
   $("yw_msg").textContent="Hledám…"; $("yw_results").innerHTML="";
   try{
     const r=await api("/api/ytw/search?q="+encodeURIComponent(q));
     $("yw_msg").textContent=r.results.length?"":"Nic se nenašlo.";
-    $("yw_results").innerHTML=r.results.map(v=>`<div class="card" style="padding:0;overflow:hidden;cursor:pointer" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
-      <div style="position:relative;aspect-ratio:16/9;background:#000"><img src="${esc(v.thumb)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block">${v.duration?`<span style="position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:2px 6px;border-radius:5px">${ywDur(v.duration)}</span>`:""}</div>
-      <div style="padding:10px 12px"><div style="font-weight:600;font-size:14px;line-height:1.3;max-height:2.6em;overflow:hidden">${esc(v.title)}</div><div class="hint" style="margin-top:4px">${esc(v.channel)}</div></div></div>`).join("");
+    ywCards(r.results);
     if(r.results.length===1&&/^https?:/.test(q)) ywOpen(r.results[0].id);
   }catch(e){ $("yw_msg").textContent=e.message; }
 }
