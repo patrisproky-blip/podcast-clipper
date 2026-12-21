@@ -1071,6 +1071,11 @@ def api_recording_delete(sess):
 _ytw = {}      # id videa -> {"at", "title", "formats": {fid: {...}}, "allowed": set()}
 
 
+def _ytw_codec(vc):
+    vc = str(vc or "")
+    return "h264" if vc.startswith("avc1") else "vp9" if vc.startswith(("vp9", "vp09")) else "av1" if vc.startswith("av01") else "other"
+
+
 def _ytw_extract(url):
     import yt_dlp
     from downloader import _base_opts
@@ -1098,14 +1103,14 @@ def _ytw_extract(url):
                 vids[h] = (score, f)
         elif has_a and not has_v and proto == "http":
             auds.append(((str(ac).startswith("mp4a"), f.get("abr") or f.get("tbr") or 0), f))
-    formats = {f"{h}p": {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": proto, "h": h, "fps": int(f.get("fps") or 0)}
+    formats = {f"{h}p": {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": proto, "h": h, "fps": int(f.get("fps") or 0), "codec": _ytw_codec(f.get("vcodec"))}
                for h, (_s, f, proto) in best.items()}
     if auds:
         af = max(auds, key=lambda x: x[0])[1]
         for h, (_s, f) in vids.items():       # vyšší kvality: obraz a zvuk zvlášť, spojí je přehrávač
             if f"{h}p" in formats and h <= 720 and formats[f"{h}p"].get("fps", 0) >= int(f.get("fps") or 0):
                 continue            # složený proud stačí (stejné nebo vyšší fps)
-            formats[f"{h}p"] = {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": "http", "h": h, "fps": int(f.get("fps") or 0),
+            formats[f"{h}p"] = {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": "http", "h": h, "fps": int(f.get("fps") or 0), "codec": _ytw_codec(f.get("vcodec")),
                                 "aurl": af["url"], "aheaders": af.get("http_headers") or {}}
     live = bool(info.get("is_live"))
     if not formats and info.get("url"):      # živé vysílání: jeden hlavní proud
@@ -1323,7 +1328,7 @@ def api_ytw_info(vid):
             d = _ytw[vid] = _ytw_extract(f"https://www.youtube.com/watch?v={vid}")
         except Exception as e:  # noqa: BLE001
             return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
-    qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0)} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
+    qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0), "codec": d["formats"][k].get("codec", "")} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
                    url=f"https://www.youtube.com/watch?v={vid}")
 
@@ -1358,26 +1363,61 @@ def api_ytw_stream(vid, fid):
             abort(502)
         d["allowed"].add(f["url"])
         return app.response_class(_ytw_rewrite(text, f["url"], vid, fid, d["allowed"]), mimetype="application/vnd.apple.mpegurl")
+    # YouTube zpomaluje dlouhá stahování jedním dechem, proto se čte po kouskách (jako to dělá yt-dlp)
+    CH = 8 * 1024 * 1024
+    m = re.match(r"bytes=(\d*)-(\d*)", request.headers.get("Range") or "")
+    start = int(m.group(1)) if m and m.group(1) else 0
+    end_req = int(m.group(2)) if m and m.group(2) else None
     try:
-        r = _ytw_open(f["url"], f["headers"], request.headers.get("Range"))
+        r = _ytw_open(f["url"], f["headers"], f"bytes={start}-{start + CH - 1 if end_req is None else min(end_req, start + CH - 1)}")
     except urllib.error.HTTPError as e:
-        if e.code == 416:
-            abort(416)
-        abort(502)
+        abort(416 if e.code == 416 else 502)
     except Exception:  # noqa: BLE001
         abort(502)
-    hdrs = {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "content-length", "content-range", "accept-ranges")}
+    cr = re.match(r"bytes (\d+)-(\d+)/(\d+)", r.headers.get("Content-Range") or "")
+    total = int(cr.group(3)) if cr else None
+    if total is None:            # server nezná rozsahy: pošli, co je
+        hdrs = {k: v for k, v in r.headers.items() if k.lower() in ("content-type", "content-length", "accept-ranges")}
+        def gen0():
+            try:
+                while True:
+                    chunk = r.read(256 * 1024)
+                    if not chunk:
+                        break
+                    yield chunk
+            finally:
+                r.close()
+        return app.response_class(gen0(), status=200, headers=hdrs)
+    last = total - 1 if end_req is None else min(end_req, total - 1)
+    hdrs = {"Content-Type": r.headers.get("Content-Type", "video/mp4"), "Accept-Ranges": "bytes",
+            "Content-Range": f"bytes {start}-{last}/{total}", "Content-Length": str(last - start + 1)}
 
     def gen():
+        pos, cur = start, r
         try:
             while True:
-                chunk = r.read(256 * 1024)
-                if not chunk:
-                    break
-                yield chunk
+                while True:
+                    chunk = cur.read(256 * 1024)
+                    if not chunk:
+                        break
+                    pos += len(chunk)
+                    yield chunk
+                cur.close()
+                if pos > last:
+                    return
+                try:
+                    cur = _ytw_open(f["url"], f["headers"], f"bytes={pos}-{min(last, pos + CH - 1)}")
+                except Exception:  # noqa: BLE001
+                    return
         finally:
-            r.close()
-    return app.response_class(gen(), status=r.status, headers=hdrs)
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001
+                pass
+    if not m:
+        hdrs.pop("Content-Range")
+        return app.response_class(gen(), status=200, headers=hdrs)
+    return app.response_class(gen(), status=206, headers=hdrs)
 
 
 def _ytw_rewrite(text, base, vid, fid, allowed):

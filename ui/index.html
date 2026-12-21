@@ -369,7 +369,7 @@ a:hover{text-decoration:underline}
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
       <div id="yw_box" class="ybox">
-        <video id="yw_video" playsinline onclick="ywToggle()"></video>
+        <video id="yw_video" playsinline preload="auto" disablepictureinpicture onclick="ywToggle()"></video>
         <div class="st_bar ybar">
           <button id="yw_play" onclick="ywToggle()" style="min-width:38px">▶</button>
           <input id="yw_seek" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 120px;min-width:80px" oninput="ywSeekPreview(this.value)" onchange="ywSeekTo(this.value)" aria-label="Časová osa">
@@ -1000,8 +1000,9 @@ async function ywOpen(id){
     const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
     $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":"");
     // výchozí kvalita: nejvyšší do 1080p
-    const pick=i.qualities[0];   // nejvyšší dostupná
-    $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")}</option>`).join("");
+    // nejplynulejší: nejvyšší H.264 (počítač ho dekóduje hardwarově), jinak nejvyšší do 1080p
+    const pick=i.qualities.find(q=>q.codec==="h264"&&parseInt(q.q)<=1080)||i.qualities.find(q=>parseInt(q.q)<=1080)||i.qualities[0];
+    $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")+(q.codec==="vp9"||q.codec==="av1"?" · náročné":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
     $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
   }catch(e){ $("yw_title").textContent=e.message; }
