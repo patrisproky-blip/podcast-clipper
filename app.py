@@ -1078,16 +1078,35 @@ def _ytw_extract(url):
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     best = {}
+    vids = {}
+    auds = []
     for f in info.get("formats") or []:
-        if f.get("vcodec") in (None, "none") or f.get("acodec") in (None, "none") or not f.get("url"):
-            continue            # jen proudy s obrazem i zvukem (bez slučování)
+        if not f.get("url"):
+            continue
+        vc, ac = f.get("vcodec"), f.get("acodec")
+        has_v, has_a = vc not in (None, "none"), ac not in (None, "none")
         h = int(f.get("height") or 0)
         proto = "hls" if str(f.get("protocol", "")).startswith("m3u8") else "http"
-        score = (str(f.get("vcodec", "")).startswith("avc1"), proto == "http", f.get("tbr") or 0)
-        if h and (h not in best or score > best[h][0]):
-            best[h] = (score, f, proto)
+        if has_v and has_a:
+            score = (str(vc).startswith("avc1"), proto == "http", f.get("tbr") or 0)
+            if h and (h not in best or score > best[h][0]):
+                best[h] = (score, f, proto)
+        elif has_v and h and proto == "http":
+            rank = 2 if str(vc).startswith("avc1") else 1 if str(vc).startswith("vp") else 0
+            score = (rank, f.get("tbr") or 0)
+            if h not in vids or score > vids[h][0]:
+                vids[h] = (score, f)
+        elif has_a and not has_v and proto == "http":
+            auds.append(((str(ac).startswith("mp4a"), f.get("abr") or f.get("tbr") or 0), f))
     formats = {f"{h}p": {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": proto, "h": h}
                for h, (_s, f, proto) in best.items()}
+    if auds:
+        af = max(auds, key=lambda x: x[0])[1]
+        for h, (_s, f) in vids.items():       # vyšší kvality: obraz a zvuk zvlášť, spojí je přehrávač
+            if f"{h}p" in formats and h <= 720:
+                continue
+            formats[f"{h}p"] = {"url": f["url"], "headers": f.get("http_headers") or {}, "proto": "http", "h": h,
+                                "aurl": af["url"], "aheaders": af.get("http_headers") or {}}
     live = bool(info.get("is_live"))
     if not formats and info.get("url"):      # živé vysílání: jeden hlavní proud
         formats["auto"] = {"url": info["url"], "headers": info.get("http_headers") or {}, "proto": "hls", "h": 0}
@@ -1128,7 +1147,7 @@ def api_ytw_info(vid):
             d = _ytw[vid] = _ytw_extract(f"https://www.youtube.com/watch?v={vid}")
         except Exception as e:  # noqa: BLE001
             return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
-    qs = [{"q": k, "proto": d["formats"][k]["proto"]} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
+    qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k]} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
                    url=f"https://www.youtube.com/watch?v={vid}")
 
@@ -1148,8 +1167,13 @@ def _ytw_open(url, headers, rng=None):
 
 
 @app.get("/api/ytw/<vid>/<fid>/s")
+@app.get("/api/ytw/<vid>/<fid>/a")
 def api_ytw_stream(vid, fid):
     d, f = _ytw_get(vid, fid)
+    if request.path.endswith("/a"):
+        if "aurl" not in f:
+            abort(404)
+        f = {"url": f["aurl"], "headers": f["aheaders"], "proto": "http"}
     if f["proto"] == "hls":
         try:
             with _ytw_open(f["url"], f["headers"]) as r:

@@ -308,7 +308,7 @@ a:hover{text-decoration:underline}
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
       <video id="yw_video" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:12px;display:block"></video>
-      <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select><button class="primary" onclick="ywClips()">Vytvořit klipy z tohoto videa</button></div>
+      <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select></div>
     </div>
     <div id="yw_results" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px"></div>
   </section>
@@ -824,7 +824,23 @@ async function ywSearch(){
     if(r.results.length===1&&/^https?:/.test(q)) ywOpen(r.results[0].id);
   }catch(e){ $("yw_msg").textContent=e.message; }
 }
-function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load(); }
+let ywAud=null, ywSync=[];
+function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
+  ywSync.forEach(([ev,fn])=>v.removeEventListener(ev,fn)); ywSync=[]; if(ywAud){ ywAud.pause(); ywAud.removeAttribute("src"); ywAud.load(); ywAud=null; } }
+function ywDual(v,src){
+  // obraz a zvuk jsou zvlášť (kvůli 1080p a víc): zvuk běží v druhém prvku a drží se obrazu
+  const a=ywAud=new Audio(); a.preload="auto"; a.src=src.replace(/\/s$/,"/a");
+  const on=(ev,fn)=>{ v.addEventListener(ev,fn); ywSync.push([ev,fn]); };
+  const fix=()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.25) a.currentTime=v.currentTime; };
+  on("play",()=>{ fix(); a.play().catch(()=>{}); });
+  on("playing",()=>{ fix(); if(!v.paused) a.play().catch(()=>{}); });
+  on("pause",()=>a.pause()); on("waiting",()=>a.pause());
+  on("seeking",()=>{ a.currentTime=v.currentTime; }); on("seeked",fix);
+  on("ratechange",()=>{ a.playbackRate=v.playbackRate; });
+  on("volumechange",()=>{ a.volume=v.volume; a.muted=v.muted; });
+  on("timeupdate",()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.4) a.currentTime=v.currentTime; });
+  a.volume=v.volume; a.muted=v.muted;
+}
 async function ywOpen(id){
   ywStop(); $("yw_player").classList.remove("hide"); $("yw_title").textContent="Načítám…"; $("yw_chan").textContent="";
   $("yw_player").scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -832,7 +848,7 @@ async function ywOpen(id){
     const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
     $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":"");
     // výchozí kvalita: nejvyšší do 1080p
-    const pick=i.qualities.find(q=>parseInt(q.q)<=1080)||i.qualities[0];
+    const pick=i.qualities[0];   // nejvyšší dostupná
     $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
     $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
@@ -842,6 +858,7 @@ function ywPlay(q,t,auto){
   const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop();
   const src=`/api/ytw/${encodeURIComponent(ywInfo.id)}/${encodeURIComponent(q)}/s`;
   const go=()=>{ v.currentTime=t||0; if(auto) v.play().catch(()=>{}); };
+  if(meta&&meta.dual) ywDual(v,src);
   if(meta&&meta.proto==="hls"){
     const start=()=>{
       if(window.Hls&&Hls.isSupported()){ ywHls=new Hls(); ywHls.loadSource(src); ywHls.attachMedia(v); v.onloadedmetadata=go; }
@@ -853,10 +870,6 @@ function ywPlay(q,t,auto){
 }
 function ywQuality(q){ const v=$("yw_video"); const t=v.currentTime, was=!v.paused; ywPlay(q,t,was); }
 function ywClose(){ ywStop(); $("yw_player").classList.add("hide"); ywInfo=null; }
-async function ywClips(){
-  if(!ywInfo) return;
-  try{ await api("/api/jobs","POST",{url:ywInfo.url}); toast("Video je ve frontě, klipy vzniknou ve Frontě a pak v Klipech z videí"); refresh(); }catch(e){ alert(e.message); }
-}
 async function stWatchOnly(){
   const url=$("st_watch_url").value.trim(); if(!url) return;
   try{ await api("/api/jobs","POST",{url,live_mode:"watch"}); $("st_watch_url").value=""; refresh(); }catch(e){ alert(e.message); }
