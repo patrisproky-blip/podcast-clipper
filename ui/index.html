@@ -225,6 +225,17 @@ a:hover{text-decoration:underline}
 #yw_chs .yadd{display:flex;gap:6px;margin-top:10px;padding:0 4px}
 #yw_chs .yadd input{flex:1;min-width:0;border:none;outline:none;background:var(--raised);color:var(--text);border-radius:10px;font-size:13px;padding:8px 10px}
 #yw_chs .yadd button{width:34px;border-radius:10px;padding:0}
+
+.ybox{position:relative;background:#000;border-radius:14px;overflow:hidden;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.ybox video{width:100%;max-height:72vh;display:block;background:#000;cursor:pointer}
+.ybox:fullscreen{border-radius:0;display:flex;align-items:center}.ybox:fullscreen video{max-height:100vh;height:100vh;object-fit:contain}
+.ybox.ctl .st_bar,.ybox.paused .st_bar{opacity:1;pointer-events:auto}
+.ybar{flex-wrap:wrap;gap:8px 10px!important;padding-top:28px!important}
+.ybar input[type=range]{padding:0;border:0}
+.ybar #yw_seek{order:-1;flex:1 1 100%!important;width:100%}
+.ybar #yw_vol{width:90px!important;flex:0 1 90px}
+.ybar #yw_time{flex:1 1 auto}
+#yw_video{border-radius:0!important;box-shadow:none!important}
 </style>
 </head>
 <body>
@@ -357,8 +368,19 @@ a:hover{text-decoration:underline}
     <div id="yw_player" class="card hide" style="margin-bottom:16px">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
-      <video id="yw_video" controls playsinline style="width:100%;max-height:70vh;background:#000;border-radius:12px;display:block"></video>
-      <div class="actions" style="margin-top:10px;align-items:center"><select id="yw_qual" onchange="ywQuality(this.value)" style="width:auto"></select></div>
+      <div id="yw_box" class="ybox">
+        <video id="yw_video" playsinline onclick="ywToggle()"></video>
+        <div class="st_bar ybar">
+          <button id="yw_play" onclick="ywToggle()" style="min-width:38px">▶</button>
+          <input id="yw_seek" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 120px;min-width:80px" oninput="ywSeekPreview(this.value)" onchange="ywSeekTo(this.value)" aria-label="Časová osa">
+          <span id="yw_time" class="hint" style="font-variant-numeric:tabular-nums;white-space:nowrap">0:00 / 0:00</span>
+          <button id="yw_mute" onclick="ywMute()">🔊</button>
+          <input id="yw_vol" type="range" min="0" max="200" value="100" style="width:110px" oninput="ywVolume(this.value)" aria-label="Hlasitost">
+          <span class="hint" id="yw_vol_v" style="min-width:38px">100 %</span>
+          <select id="yw_qual" onchange="ywQuality(this.value)" aria-label="Kvalita"></select>
+          <button onclick="ywFull()">⛶</button>
+        </div>
+      </div>
     </div>
     <div id="yw_head" class="yhead"></div>
     <div id="yw_results"></div>
@@ -926,6 +948,35 @@ async function ywSearch(){
     if(r.results.length===1&&/^https?:/.test(q)) ywOpen(r.results[0].id);
   }catch(e){ $("yw_msg").textContent=e.message; }
 }
+
+let ywVol=100, ywMuted=false, ywAC=null, ywGains=new WeakMap(), ywDrag=false;
+try{ const v=localStorage.getItem("yw_vol"); if(v!=null) ywVol=Math.max(0,Math.min(200,+v)); }catch(e){}
+const ywTarget=()=>ywAud||$("yw_video");
+function ywApplyVol(){
+  const el=ywTarget(), g=ywVol/100;
+  el.volume=Math.min(1,g); el.muted=ywMuted||ywVol===0;
+  try{
+    let gn=ywGains.get(el);
+    if(!gn&&g>1){ ywAC=ywAC||new (window.AudioContext||window.webkitAudioContext)(); const src=ywAC.createMediaElementSource(el); gn=ywAC.createGain(); src.connect(gn); gn.connect(ywAC.destination); ywGains.set(el,gn); }
+    if(gn){ gn.gain.value=Math.max(1,g); if(ywAC.state==="suspended") ywAC.resume(); }
+  }catch(e){}
+  $("yw_vol").value=ywVol; $("yw_vol_v").textContent=ywVol+" %"; $("yw_mute").textContent=(ywMuted||ywVol===0)?"🔇":"🔊";
+}
+function ywVolume(v){ ywVol=+v; if(ywVol>0) ywMuted=false; try{ localStorage.setItem("yw_vol",String(ywVol)); }catch(e){} ywApplyVol(); }
+function ywMute(){ ywMuted=!ywMuted; if(!ywMuted&&ywVol===0) ywVol=50; ywApplyVol(); }
+function ywToggle(){ const v=$("yw_video"); if(v.paused) v.play().catch(()=>{}); else v.pause(); }
+function ywFull(){ const b=$("yw_box"); if(document.fullscreenElement){ document.exitFullscreen(); return; } (b.requestFullscreen||b.webkitRequestFullscreen).call(b).catch(()=>{}); }
+const ywMS=s=>{ s=Math.floor(s||0); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
+function ywSeekPreview(x){ ywDrag=true; const v=$("yw_video"); if(isFinite(v.duration)) $("yw_time").textContent=ywMS(v.duration*x/1000)+" / "+ywMS(v.duration); }
+function ywSeekTo(x){ const v=$("yw_video"); ywDrag=false; if(isFinite(v.duration)) v.currentTime=v.duration*x/1000; }
+(function(){ const v=$("yw_video"), b=$("yw_box"); let tm=null;
+  const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
+  b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true}); b.addEventListener("mouseleave",()=>b.classList.remove("ctl"));
+  const upd=()=>{ b.classList.toggle("paused",v.paused); $("yw_play").textContent=v.paused?"▶":"⏸"; };
+  v.addEventListener("play",upd); v.addEventListener("pause",upd); v.addEventListener("loadedmetadata",upd);
+  v.addEventListener("timeupdate",()=>{ if(ywDrag||!isFinite(v.duration)||!v.duration) { if(!isFinite(v.duration)) $("yw_time").textContent=ywMS(v.currentTime)+" · živě"; return; } $("yw_seek").value=Math.floor(v.currentTime/v.duration*1000); $("yw_time").textContent=ywMS(v.currentTime)+" / "+ywMS(v.duration); });
+  b.classList.add("paused");
+})();
 let ywAud=null, ywSync=[];
 function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
   ywSync.forEach(([ev,fn])=>v.removeEventListener(ev,fn)); ywSync=[]; if(ywAud){ ywAud.pause(); ywAud.removeAttribute("src"); ywAud.load(); ywAud=null; } }
@@ -939,9 +990,8 @@ function ywDual(v,src){
   on("pause",()=>a.pause()); on("waiting",()=>a.pause());
   on("seeking",()=>{ a.currentTime=v.currentTime; }); on("seeked",fix);
   on("ratechange",()=>{ a.playbackRate=v.playbackRate; });
-  on("volumechange",()=>{ a.volume=v.volume; a.muted=v.muted; });
   on("timeupdate",()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.4) a.currentTime=v.currentTime; });
-  a.volume=v.volume; a.muted=v.muted;
+  v.muted=true; ywApplyVol();
 }
 async function ywOpen(id){
   ywStop(); $("yw_player").classList.remove("hide"); $("yw_title").textContent="Načítám…"; $("yw_chan").textContent="";
@@ -951,7 +1001,7 @@ async function ywOpen(id){
     $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":"");
     // výchozí kvalita: nejvyšší do 1080p
     const pick=i.qualities[0];   // nejvyšší dostupná
-    $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)}</option>`).join("");
+    $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
     $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
   }catch(e){ $("yw_title").textContent=e.message; }
@@ -959,7 +1009,7 @@ async function ywOpen(id){
 function ywPlay(q,t,auto){
   const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop();
   const src=`/api/ytw/${encodeURIComponent(ywInfo.id)}/${encodeURIComponent(q)}/s`;
-  const go=()=>{ v.currentTime=t||0; if(auto) v.play().catch(()=>{}); };
+  const go=()=>{ v.currentTime=t||0; ywApplyVol(); if(auto) v.play().catch(()=>{}); };
   if(meta&&meta.dual) ywDual(v,src);
   if(meta&&meta.proto==="hls"){
     const start=()=>{
