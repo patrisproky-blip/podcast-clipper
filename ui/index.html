@@ -164,9 +164,6 @@ a:hover{text-decoration:underline}
 #st_favs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
 #yw_chs .favplus{background:none;border:0;color:var(--muted);padding:7px 8px;cursor:pointer;font:inherit}
 #st_favs input{width:100%;box-sizing:border-box}
-#rec_box button,#rec_box select{width:auto;flex:0 0 auto;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:8px;padding:6px 10px;font-size:13px}
-#rec_box select option{color:#000}
-#rec_box input[type=range]{width:auto;padding:0;border:0}
 #st_rec input{padding:9px 11px;border:1px solid var(--line);border-radius:10px;font:inherit;background:transparent;color:inherit;outline:none}
 #st_rec_list .fav em{font-style:normal}
 #st_rec_list .fav small{color:var(--muted);margin-left:6px}
@@ -230,12 +227,25 @@ a:hover{text-decoration:underline}
 .ybox video{width:100%;max-height:72vh;display:block;background:#000;cursor:pointer}
 .ybox:fullscreen{border-radius:0;display:flex;align-items:center}.ybox:fullscreen video{max-height:100vh;height:100vh;object-fit:contain}
 .ybox.ctl .st_bar,.ybox.paused .st_bar{opacity:1;pointer-events:auto}
-.ybar{flex-wrap:wrap;gap:8px 10px!important;padding-top:28px!important}
-.ybar input[type=range]{padding:0;border:0}
+.ybox .st_bar{left:12px;right:12px;bottom:12px;flex-wrap:wrap}
 .ybar #yw_seek{order:-1;flex:1 1 100%!important;width:100%}
 .ybar #yw_vol{width:90px!important;flex:0 1 90px}
 .ybar #yw_time{flex:1 1 auto}
 #yw_video{border-radius:0!important;box-shadow:none!important}
+.pl{gap:6px 10px;background:rgba(24,24,27,.62)!important;-webkit-backdrop-filter:blur(20px) saturate(170%);backdrop-filter:blur(20px) saturate(170%);border-radius:18px!important;padding:8px 14px!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 10px 34px rgba(0,0,0,.4);color:#fff}
+.pl button{background:transparent!important;width:36px!important;height:36px;min-width:0!important;padding:0!important;border-radius:50%!important;display:inline-flex;align-items:center;justify-content:center;color:#fff;transition:background .15s,transform .1s}
+.pl button:hover{background:rgba(255,255,255,.18)!important}.pl button:active{transform:scale(.92)}
+.pl button svg{width:20px;height:20px;fill:currentColor;display:block}
+.pl select{background:rgba(255,255,255,.15)!important;color:#fff;border:0;border-radius:999px!important;padding:6px 12px!important;font-size:12.5px;font-weight:500;cursor:pointer}
+.pl .hint,.pl span{color:rgba(255,255,255,.85)!important;font-size:12.5px;font-variant-numeric:tabular-nums}
+.pl input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;padding:0!important;border:0!important;outline:none;cursor:pointer;background:linear-gradient(to right,#fff var(--p,0%),rgba(255,255,255,.28) var(--p,0%))!important;transition:height .12s}
+.pl input[type=range]:hover{height:6px}
+.pl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.5)}
+.pl input[type=range]::-moz-range-thumb{width:13px;height:13px;border:0;border-radius:50%;background:#fff}
+.pl .seekrow{order:-1;flex:1 1 100%!important;width:100%!important}
+.pl .sp{flex:1 1 0;min-width:64px}
+.ybar #yw_vol{width:80px!important;flex:0 0 80px}
+.pl #yw_vol_v,.pl #st_vol_v{min-width:34px!important}
 </style>
 </head>
 <body>
@@ -287,15 +297,15 @@ a:hover{text-decoration:underline}
     <div class="st_layout"><div class="st_left">
       <div id="st_rec" class="card hide" style="margin-bottom:16px">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="rec_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="recClose()">Zavřít</button></div>
-        <div id="rec_box" style="margin-top:10px;background:#000;border-radius:12px;overflow:hidden">
-          <video id="rec_video" playsinline onclick="recToggle()" style="width:100%;max-height:60vh;display:block;background:#000;cursor:pointer"></video>
-          <div style="display:flex;gap:10px;align-items:center;padding:8px 12px;background:#111;color:#fff;flex-wrap:wrap">
-            <button class="small" id="rec_play" onclick="recToggle()" style="min-width:42px">▶</button>
-            <input id="rec_seek" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 200px;min-width:120px" oninput="recSeekPreview(this.value)" onchange="recSeekTo(this.value)" aria-label="Časová osa">
-            <span id="rec_time" style="font-variant-numeric:tabular-nums;font-size:13px;white-space:nowrap">0:00:00 / 0:00:00</span>
+        <div id="rec_box" class="ybox" style="margin-top:10px">
+          <video id="rec_video" playsinline onclick="recToggle()"></video>
+          <div class="st_bar pl">
+            <button id="rec_play" onclick="recToggle()" title="Přehrát / pauza"></button>
+            <input id="rec_seek" class="seekrow" type="range" min="0" max="1000" step="1" value="0" oninput="recSeekPreview(this.value)" onchange="recSeekTo(this.value)" aria-label="Časová osa">
+            <span id="rec_time" class="sp" style="white-space:nowrap">0:00:00 / 0:00:00</span>
             <select id="rec_rate" onchange="$('rec_video').playbackRate=+this.value" aria-label="Rychlost"><option value="1">1×</option><option value="1.5">1,5×</option><option value="2">2×</option><option value="4">4×</option></select>
             <input id="rec_vol" type="range" min="0" max="100" value="80" style="width:90px;flex:0 0 90px" oninput="$('rec_video').volume=this.value/100" aria-label="Hlasitost">
-            <button class="small" onclick="recFull()">⛶</button>
+            <button onclick="recFull()" title="Celá obrazovka"></button>
           </div>
         </div>
         <div class="hint" id="rec_msg" style="margin:8px 0"></div>
@@ -311,12 +321,12 @@ a:hover{text-decoration:underline}
       <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
     <div id="st_main" class="hide">
       <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
-        <div id="st_bar" class="st_bar">
-          <button id="st_mute" onclick="stMute()">🔇 Zapnout zvuk</button>
-          <input id="st_vol" type="range" min="0" max="200" value="80" style="width:130px" oninput="stVolume(this.value)" aria-label="Hlasitost">
+        <div id="st_bar" class="st_bar pl">
+          <button id="st_mute" onclick="stMute()" title="Zvuk"></button>
+          <input id="st_vol" type="range" min="0" max="200" value="80" style="width:110px" oninput="stVolume(this.value)" aria-label="Hlasitost">
           <span class="hint" id="st_vol_v" style="min-width:38px">80 %</span>
-          <span style="flex:1"></span><select id="st_q" onchange="stQuality(this.value)" aria-label="Kvalita"><option value="best">Kvalita: nejvyšší</option></select>
-          <button onclick="stFull()">⛶ Celá obrazovka</button>
+          <span class="sp"></span><select id="st_q" onchange="stQuality(this.value)" aria-label="Kvalita"><option value="best">Kvalita: nejvyšší</option></select>
+          <button onclick="stFull()" title="Celá obrazovka"></button>
         </div>
 </div>
         <div class="hint" id="st_note"></div></div>
@@ -370,15 +380,15 @@ a:hover{text-decoration:underline}
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
       <div id="yw_box" class="ybox">
         <video id="yw_video" playsinline preload="auto" disablepictureinpicture onclick="ywToggle()"></video>
-        <div class="st_bar ybar">
-          <button id="yw_play" onclick="ywToggle()" style="min-width:38px">▶</button>
-          <input id="yw_seek" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 120px;min-width:80px" oninput="ywSeekPreview(this.value)" onchange="ywSeekTo(this.value)" aria-label="Časová osa">
-          <span id="yw_time" class="hint" style="font-variant-numeric:tabular-nums;white-space:nowrap">0:00 / 0:00</span>
-          <button id="yw_mute" onclick="ywMute()">🔊</button>
+        <div class="st_bar ybar pl">
+          <button id="yw_play" onclick="ywToggle()" title="Přehrát / pauza"></button>
+          <input id="yw_seek" class="seekrow" type="range" min="0" max="1000" step="1" value="0" style="flex:1 1 120px;min-width:80px" oninput="ywSeekPreview(this.value)" onchange="ywSeekTo(this.value)" aria-label="Časová osa">
+          <span id="yw_time" class="hint sp" style="white-space:nowrap">0:00 / 0:00</span>
+          <button id="yw_mute" onclick="ywMute()" title="Zvuk"></button>
           <input id="yw_vol" type="range" min="0" max="200" value="100" style="width:110px" oninput="ywVolume(this.value)" aria-label="Hlasitost">
           <span class="hint" id="yw_vol_v" style="min-width:38px">100 %</span>
           <select id="yw_qual" onchange="ywQuality(this.value)" aria-label="Kvalita"></select>
-          <button onclick="ywFull()">⛶</button>
+          <button onclick="ywFull()" title="Celá obrazovka"></button>
         </div>
       </div>
     </div>
@@ -551,6 +561,13 @@ a:hover{text-decoration:underline}
 </div>
 <script>
 const $ = id => document.getElementById(id);
+const IC={
+ play:'<svg viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+ pause:'<svg viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.2"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.2"/></svg>',
+ vol:'<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4z"/><path d="M15.2 8.4a5 5 0 0 1 0 7.2M17.6 6a8.4 8.4 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+ mute:'<svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.6l4.4 3.7V5.8L7.6 9.5H4z"/><path d="M15.5 9.5l5 5m0-5l-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+ full:'<svg viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
+setInterval(()=>document.querySelectorAll(".pl input[type=range]").forEach(r=>{ const mn=+r.min||0, mx=+r.max||100; r.style.setProperty("--p",((r.value-mn)/(mx-mn)*100)+"%"); }),200);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 let state = null, tab = "clips", lastDone = -1, settingsLoaded = false;
 
@@ -762,7 +779,7 @@ function stQualInit(src){
   q.disabled=!ctl;
   $("st_vol").disabled=!ctl; $("st_mute").disabled=$("st_vol").disabled;
   if(!src.includes("kick.com")) stVol=Math.min(100,stVol);
-  $("st_vol").value=stVol; $("st_vol_v").textContent=stVol+" %"; stMuted=true; $("st_mute").textContent="🔇 Zapnout zvuk";
+  $("st_vol").value=stVol; $("st_vol_v").textContent=stVol+" %"; stMuted=true; $("st_mute").innerHTML=IC.mute;
   if(stIsYT()) setTimeout(()=>stQuality("best"),4000);
 }
 function stQualList(){
@@ -798,8 +815,8 @@ function stForceOwn(){      // YouTube a Twitch vestavěný přehrávač zesíli
   $("st_box").classList.remove("iframe_ctl"); toast("Pro zesílení nad 100 % se přepínám na vlastní přehrávač");
   stHls(r.id,r.embed);
 }
-function stVolume(v){ stVol=+v; if(stVol>100&&!stHlsOn){ stMuted=false; stForceOwn(); } if(stVol>0) stMuted=false; $("st_mute").textContent=stMuted?"🔇 Zapnout zvuk":"🔊 Ztlumit"; stApplyVol(); }
-function stMute(){ stMuted=!stMuted; if(!stMuted&&stVol===0){ stVol=50; $("st_vol").value=50; } $("st_mute").textContent=stMuted?"🔇 Zapnout zvuk":"🔊 Ztlumit"; stApplyVol(); }
+function stVolume(v){ stVol=+v; if(stVol>100&&!stHlsOn){ stMuted=false; stForceOwn(); } if(stVol>0) stMuted=false; $("st_mute").innerHTML=stMuted?IC.mute:IC.vol; stApplyVol(); }
+function stMute(){ stMuted=!stMuted; if(!stMuted&&stVol===0){ stVol=50; $("st_vol").value=50; } $("st_mute").innerHTML=stMuted?IC.mute:IC.vol; stApplyVol(); }
 function stFull(){
   const b=$("st_box");
   if(document.fullscreenElement){ document.exitFullscreen(); return; }
@@ -839,7 +856,7 @@ async function recOpen(i){
   $("rec_seek").max=Math.max(1,Math.floor(r.total)); $("rec_seek").value=0; recTick();
   $("rec_msg").textContent="Připravuji nahrávku…"; await recLoadPart(0,0,false);
   const v=$("rec_video");
-  v.ontimeupdate=recTick; v.onplay=()=>{ $("rec_play").textContent="⏸"; }; v.onpause=()=>{ $("rec_play").textContent="▶"; };
+  v.ontimeupdate=recTick; v.onplay=()=>{ $("rec_play").innerHTML=IC.pause; $("rec_box").classList.remove("paused"); }; v.onpause=()=>{ $("rec_play").innerHTML=IC.play; $("rec_box").classList.add("paused"); };
   v.onended=()=>{ if(recK+1<recG.parts.length) recLoadPart(recK+1,0,true); };
   $("st_rec").scrollIntoView({behavior:"smooth",block:"nearest"});
 }
@@ -960,7 +977,7 @@ function ywApplyVol(){
     if(!gn&&g>1){ ywAC=ywAC||new (window.AudioContext||window.webkitAudioContext)(); const src=ywAC.createMediaElementSource(el); gn=ywAC.createGain(); src.connect(gn); gn.connect(ywAC.destination); ywGains.set(el,gn); }
     if(gn){ gn.gain.value=Math.max(1,g); if(ywAC.state==="suspended") ywAC.resume(); }
   }catch(e){}
-  $("yw_vol").value=ywVol; $("yw_vol_v").textContent=ywVol+" %"; $("yw_mute").textContent=(ywMuted||ywVol===0)?"🔇":"🔊";
+  $("yw_vol").value=ywVol; $("yw_vol_v").textContent=ywVol+" %"; $("yw_mute").innerHTML=(ywMuted||ywVol===0)?IC.mute:IC.vol;
 }
 function ywVolume(v){ ywVol=+v; if(ywVol>0) ywMuted=false; try{ localStorage.setItem("yw_vol",String(ywVol)); }catch(e){} ywApplyVol(); }
 function ywMute(){ ywMuted=!ywMuted; if(!ywMuted&&ywVol===0) ywVol=50; ywApplyVol(); }
@@ -972,11 +989,17 @@ function ywSeekTo(x){ const v=$("yw_video"); ywDrag=false; if(isFinite(v.duratio
 (function(){ const v=$("yw_video"), b=$("yw_box"); let tm=null;
   const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
   b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true}); b.addEventListener("mouseleave",()=>b.classList.remove("ctl"));
-  const upd=()=>{ b.classList.toggle("paused",v.paused); $("yw_play").textContent=v.paused?"▶":"⏸"; };
+  const upd=()=>{ b.classList.toggle("paused",v.paused); $("yw_play").innerHTML=v.paused?IC.play:IC.pause; };
   v.addEventListener("play",upd); v.addEventListener("pause",upd); v.addEventListener("loadedmetadata",upd);
   v.addEventListener("timeupdate",()=>{ if(ywDrag||!isFinite(v.duration)||!v.duration) { if(!isFinite(v.duration)) $("yw_time").textContent=ywMS(v.currentTime)+" · živě"; return; } $("yw_seek").value=Math.floor(v.currentTime/v.duration*1000); $("yw_time").textContent=ywMS(v.currentTime)+" / "+ywMS(v.duration); });
   b.classList.add("paused");
 })();
+
+(function(){ $("st_mute").innerHTML=IC.mute; $("yw_play").innerHTML=IC.play; $("yw_mute").innerHTML=IC.vol; $("rec_play").innerHTML=IC.play;
+  document.querySelectorAll('.pl button[title="Celá obrazovka"]').forEach(b=>b.innerHTML=IC.full);
+  const b=$("rec_box"); let tm=null; b.classList.add("paused");
+  const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
+  b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true}); b.addEventListener("mouseleave",()=>b.classList.remove("ctl")); })();
 let ywAud=null, ywSync=[];
 function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
   ywSync.forEach(([ev,fn])=>v.removeEventListener(ev,fn)); ywSync=[]; if(ywAud){ ywAud.pause(); ywAud.removeAttribute("src"); ywAud.load(); ywAud=null; } }
@@ -1008,7 +1031,7 @@ async function ywOpen(id){
   }catch(e){ $("yw_title").textContent=e.message; }
 }
 function ywPlay(q,t,auto){
-  const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop();
+  const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop(); $("yw_chan").textContent=ywInfo.channel+(ywInfo.live?" · živě":"");
   const src=`/api/ytw/${encodeURIComponent(ywInfo.id)}/${encodeURIComponent(q)}/s`;
   const go=()=>{ v.currentTime=t||0; ywApplyVol(); if(auto) v.play().catch(()=>{}); };
   if(meta&&meta.dual) ywDual(v,src);
