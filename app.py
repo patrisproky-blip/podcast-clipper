@@ -1162,15 +1162,24 @@ def _ytch_fetch(url, n=12):
     ents = [e for e in (info.get("entries") or []) if e and e.get("id")]
     name = info.get("uploader") or info.get("channel") or info.get("title") or ""
     name = re.sub(r"\s*-\s*Videos$", "", name)
-    return name, ents
+    th = info.get("thumbnails") or []
+    av = next((t for t in th if "avatar" in str(t.get("id", "")) and t.get("url")), None)
+    if not av:      # jinak čtvercový obrázek
+        av = next((t for t in th if t.get("url") and t.get("width") and t.get("width") == t.get("height")), None)
+    return name, ents, (av or {}).get("url", "")
 
 
 def _ytch_refresh(urls):
     try:
         for u in urls:
             try:
-                _n, ents = _ytch_fetch(u, 8)
+                _n, ents, av = _ytch_fetch(u, 8)
                 _ytch["latest"][u] = [e["id"] for e in ents]
+                st = load_settings()
+                for x in st.get("ytchannels") or []:       # synchronizace loga a názvu s originálem
+                    if x.get("url") == u and ((av and x.get("avatar") != av) or (_n and x.get("name") != _n)):
+                        x["avatar"] = av or x.get("avatar", ""); x["name"] = _n or x["name"]
+                        save_settings(st)
             except Exception:  # noqa: BLE001
                 pass
         _ytch["at"] = time.time()
@@ -1189,7 +1198,7 @@ def api_ytw_channels():
     for x in lst:
         latest = _ytch["latest"].get(x["url"])
         new = len([i for i in latest if i not in set(x.get("seen") or [])]) if latest is not None else 0
-        out.append({"name": x["name"], "url": x["url"], "new": new})
+        out.append({"name": x["name"], "url": x["url"], "new": new, "avatar": x.get("avatar", "")})
     return jsonify(out)
 
 
@@ -1200,12 +1209,12 @@ def api_ytw_channels_add():
         return jsonify(error="Vlož odkaz na YouTube kanál (např. youtube.com/@jmeno) nebo @jmeno."), 400
     url = _ytch_url(url)
     try:
-        name, ents = _ytch_fetch(url)
+        name, ents, av = _ytch_fetch(url)
     except Exception as e:  # noqa: BLE001
         return jsonify(error=f"Kanál se nepodařilo načíst: {str(e)[:160]}"), 502
     s = load_settings()
     lst = [x for x in (s.get("ytchannels") or []) if x.get("url") != url]
-    lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "seen": [e["id"] for e in ents]})
+    lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "avatar": av, "seen": [e["id"] for e in ents]})
     s["ytchannels"] = lst[-100:]
     save_settings(s)
     _ytch["latest"][url] = [e["id"] for e in ents]
@@ -1229,7 +1238,7 @@ def api_ytw_channel_videos():
     if not ch:
         abort(404)
     try:
-        _n, ents = _ytch_fetch(url)
+        _n, ents, _av = _ytch_fetch(url)
     except Exception as e:  # noqa: BLE001
         return jsonify(error=f"Videa kanálu se nepodařilo načíst: {str(e)[:160]}"), 502
     old = set(ch.get("seen") or [])

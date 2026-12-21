@@ -212,7 +212,8 @@ a:hover{text-decoration:underline}
 #yw_chs .yh{font-weight:600;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);padding:0 8px 8px}
 #yw_chlist .fav{padding:7px 8px;border-radius:10px}
 #yw_chlist .fn{gap:10px}
-#yw_chlist .av{flex:none;width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+#yw_chlist .av{position:relative;overflow:hidden;flex:none;width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+#yw_chlist .av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #yw_chlist .fn em{font-size:13.5px}
 #yw_chs .yadd{display:flex;gap:6px;margin-top:10px;padding:0 4px}
 #yw_chs .yadd input{flex:1;min-width:0;border:none;outline:none;background:var(--raised);color:var(--text);border-radius:10px;font-size:13px;padding:8px 10px}
@@ -871,7 +872,8 @@ function ywCards(res){
 async function ywChLoad(){
   try{
     const l=await api("/api/ytw/channels");
-    $("yw_chlist").innerHTML=l.length?l.map(c=>`<div class="fav" data-u="${esc(c.url)}" onclick="ywChOpen(this.dataset.u)" title="${esc(c.name)}"><span class="fn"><span class="av" style="background:hsl(${[...c.name].reduce((a,ch)=>a+ch.charCodeAt(0),0)*47%360},55%,50%)">${esc((c.name[0]||"?").toUpperCase())}</span><em>${esc(c.name)}</em><b class="dot ${c.new?"on":""}" title="${c.new?c.new+" nových videí":""}"></b></span><i onclick="event.stopPropagation();ywChDel(this.parentNode.dataset.u)" title="Odebrat">×</i></div>`).join(""):'<div class="hint">Zatím žádné. Přidej kanál a rozsvítí se tečka, když vydá nové video.</div>';
+    if(l.some(c=>!c.avatar)&&!window.ywAvRetry){ window.ywAvRetry=1; setTimeout(()=>{ window.ywAvRetry=0; if(tab==="ytw") ywChLoad(); },9000); }
+    $("yw_chlist").innerHTML=l.length?l.map(c=>`<div class="fav" data-u="${esc(c.url)}" onclick="ywChOpen(this.dataset.u)" title="${esc(c.name)}"><span class="fn"><span class="av" style="background:hsl(${[...c.name].reduce((a,ch)=>a+ch.charCodeAt(0),0)*47%360},55%,50%)">${esc((c.name[0]||"?").toUpperCase())}${c.avatar?`<img src="${esc(c.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}</span><em>${esc(c.name)}</em><b class="dot ${c.new?"on":""}" title="${c.new?c.new+" nových videí":""}"></b></span><i onclick="event.stopPropagation();ywChDel(this.parentNode.dataset.u)" title="Odebrat">×</i></div>`).join(""):'<div class="hint">Zatím žádné. Přidej kanál a rozsvítí se tečka, když vydá nové video.</div>';
   }catch(e){}
 }
 async function ywChAdd(){
