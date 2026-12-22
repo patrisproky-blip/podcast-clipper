@@ -246,6 +246,16 @@ main.wide{max-width:min(2000px,100%)}
 .pl .sp{flex:1 1 0;min-width:64px}
 .ybar #yw_vol{width:80px!important;flex:0 0 80px}
 .pl #yw_vol_v,.pl #st_vol_v{min-width:34px!important}
+
+.ytabs{display:inline-flex;background:rgba(120,120,128,.14);border-radius:11px;padding:3px;margin:0 4px 14px}
+.ytabs button{width:auto;background:transparent;border-radius:8px;padding:6px 16px;font-weight:500;font-size:13.5px;box-shadow:none}
+.ytabs button.on{background:var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+.ycard .th .ysv{position:absolute;left:8px;top:8px;width:32px;height:32px;padding:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;border:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .15s,background .15s;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.ycard:hover .ysv,.ycard .ysv.on{opacity:1}
+.ycard .ysv:hover{background:rgba(0,0,0,.8)}
+.ycard .ysv.on{background:#007aff}
+.ycard .ysv svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+.ycard .ysv.on svg{fill:currentColor}
 </style>
 </head>
 <body>
@@ -376,7 +386,7 @@ main.wide{max-width:min(2000px,100%)}
     <div id="yw_search" class="ysearch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="yw_q" placeholder="Hledej na YouTube nebo vlož odkaz na video" onkeydown="if(event.key==='Enter')ywSearch()"><button class="primary" onclick="ywSearch()">Hledat</button></div>
     <div class="hint" id="yw_msg">Videa se přehrávají ve vlastním přehrávači, bez reklam, v nejvyšší dostupné kvalitě.</div>
     <div id="yw_player" class="card hide" style="margin-bottom:16px">
-      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><button class="small" onclick="ywClose()">Zavřít</button></div>
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><h2 class="sec" id="yw_title" style="margin:0;border:none;padding:0"></h2><span style="display:flex;gap:8px"><button class="small" id="yw_savebtn" onclick="ywSaveCur()" style="width:auto">Uložit na později</button><button class="small" onclick="ywClose()">Zavřít</button></span></div>
       <div class="hint" id="yw_chan" style="margin:4px 0 8px"></div>
       <div id="yw_box" class="ybox">
         <video id="yw_video" playsinline preload="auto" disablepictureinpicture onclick="ywToggle()"></video>
@@ -392,6 +402,7 @@ main.wide{max-width:min(2000px,100%)}
         </div>
       </div>
     </div>
+    <div class="ytabs"><button id="yt_new" class="on" onclick="ywFeed(1)">Nová videa</button><button id="yt_later" onclick="ywLater()">Uložené <span id="yt_cnt"></span></button></div>
     <div id="yw_head" class="yhead"></div>
     <div id="yw_results"></div>
     <div id="yw_pager" class="ypager"></div>
@@ -912,9 +923,29 @@ async function favGo(i){
 }
 let ywInfo=null, ywHls=null, ywT=0;
 const ywDur=s=>{ s=Math.floor(s||0); if(!s) return ""; const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60; return (h?h+":"+String(m).padStart(2,"0"):m)+":"+String(x).padStart(2,"0"); };
+
+let ywSaved=new Set(), ywCur={};
+function ywSavedCount(){ $("yt_cnt").textContent=ywSaved.size?`(${ywSaved.size})`:""; }
+async function ywSavedLoad(){ try{ const l=await api("/api/ytw/later"); ywSaved=new Set(l.map(x=>x.id)); ywSavedCount(); return l; }catch(e){ return []; } }
+async function ywSave(id,btn){
+  try{
+    if(ywSaved.has(id)){ await api("/api/ytw/later","DELETE",{id}); ywSaved.delete(id); btn&&btn.classList.remove("on"); toast("Odebráno z uložených"); if($("yt_later").classList.contains("on")) ywLater(); }
+    else{ const v=ywCur[id]||{id}; await api("/api/ytw/later","POST",{id,title:v.title,channel:v.channel,duration:v.duration,avatar:v.avatar}); ywSaved.add(id); btn&&btn.classList.add("on"); toast("Uloženo na později"); }
+    ywSavedCount(); ywSaveBtn();
+  }catch(e){ toast(e.message); }
+}
+function ywSaveBtn(){ const b=$("yw_savebtn"); if(b&&ywInfo) b.textContent=ywSaved.has(ywInfo.id)?"✓ Uloženo":"Uložit na později"; }
+function ywSaveCur(){ if(!ywInfo) return; ywCur[ywInfo.id]=ywCur[ywInfo.id]||{id:ywInfo.id,title:ywInfo.title,channel:ywInfo.channel,duration:ywInfo.duration}; ywSave(ywInfo.id,null); }
+async function ywLater(){
+  $("yt_new").classList.remove("on"); $("yt_later").classList.add("on"); $("yw_pager").innerHTML=""; $("yw_msg").textContent="";
+  const l=await ywSavedLoad(); $("yw_head").innerHTML=`<span>Uložené na později</span>`;
+  if(!l.length){ $("yw_results").innerHTML=""; $("yw_msg").textContent="Zatím nic. Na kartě videa klikni na ikonu záložky vlevo nahoře nebo v přehrávači na „Uložit na později“."; return; }
+  ywCards(l.map(x=>({...x,thumb:`https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`,published:0})));
+}
 function ywCards(res){
+  ywCur={}; res.forEach(v=>{ ywCur[v.id]=v; });
   $("yw_results").innerHTML=res.map(v=>`<div class="ycard" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
-    <div class="th"><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}</div>
+    <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}</div>
     <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title)}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
 }
 
@@ -952,6 +983,7 @@ function ywPer(){   // kolik karet se vejde na obrazovku (sloupce × řady)
 }
 let ywRz=null; window.addEventListener("resize",()=>{ clearTimeout(ywRz); ywRz=setTimeout(()=>{ if(tab==="ytw"&&$("yw_head").textContent.startsWith("Nové")) ywFeed(1); },400); });
 async function ywFeed(page,force){
+  $("yt_new").classList.add("on"); $("yt_later").classList.remove("on"); ywSavedLoad();
   ywFeedPage=page||1; $("yw_pager").innerHTML=""; 
   try{
     const r=await api(`/api/ytw/feed?page=${ywFeedPage}&per=${ywPer()}${force?"&force=1":""}`);
@@ -965,6 +997,7 @@ async function ywFeed(page,force){
 }
 async function ywSearch(){
   const q=$("yw_q").value.trim(); if(!q) return;
+  $("yt_new").classList.add("on"); $("yt_later").classList.remove("on");
   $("yw_msg").textContent="Hledám…"; $("yw_results").innerHTML=""; $("yw_pager").innerHTML=""; $("yw_head").innerHTML=`<span>Výsledky hledání</span><button class="small" onclick="ywFeed(1)">← Zpět na nová videa</button>`;
   try{
     const r=await api("/api/ytw/search?q="+encodeURIComponent(q));
@@ -1029,7 +1062,7 @@ async function ywOpen(id){
   $("yw_player").scrollIntoView({behavior:"smooth",block:"nearest"});
   try{
     const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
-    $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":"");
+    $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":""); ywSaveBtn();
     // výchozí kvalita: nejvyšší do 1080p
     // nejplynulejší: nejvyšší H.264 (počítač ho dekóduje hardwarově), jinak nejvyšší do 1080p
     const pick=i.qualities.find(q=>q.codec==="h264"&&parseInt(q.q)<=1080)||i.qualities.find(q=>parseInt(q.q)<=1080)||i.qualities[0];

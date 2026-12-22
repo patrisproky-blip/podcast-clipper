@@ -1338,6 +1338,35 @@ def api_ytw_feed():
     return jsonify(results=items[(page - 1) * per: page * per], page=page, pages=pages, total=len(items), channels=len(chans))
 
 
+@app.get("/api/ytw/later")
+def api_ytw_later():
+    return jsonify(load_settings().get("ytlater") or [])
+
+
+@app.post("/api/ytw/later")
+def api_ytw_later_add():
+    d = request.get_json(silent=True) or {}
+    vid = str(d.get("id", ""))
+    if not re.fullmatch(r"[\w-]{6,20}", vid):
+        return jsonify(error="Neplatné video."), 400
+    st = load_settings()
+    lst = [x for x in (st.get("ytlater") or []) if x.get("id") != vid]
+    lst.insert(0, {"id": vid, "title": str(d.get("title", ""))[:200], "channel": str(d.get("channel", ""))[:100],
+                   "duration": int(d.get("duration") or 0), "avatar": str(d.get("avatar", ""))[:400], "at": time.time()})
+    st["ytlater"] = lst[:500]
+    save_settings(st)
+    return jsonify(ok=True, count=len(st["ytlater"]))
+
+
+@app.delete("/api/ytw/later")
+def api_ytw_later_del():
+    vid = str((request.get_json(silent=True) or {}).get("id", ""))
+    st = load_settings()
+    st["ytlater"] = [x for x in (st.get("ytlater") or []) if x.get("id") != vid]
+    save_settings(st)
+    return jsonify(ok=True, count=len(st["ytlater"]))
+
+
 @app.get("/api/ytw/<vid>/info")
 def api_ytw_info(vid):
     if not re.fullmatch(r"[\w-]{6,20}", vid):
