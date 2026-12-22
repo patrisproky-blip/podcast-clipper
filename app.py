@@ -1326,7 +1326,10 @@ def api_ytw_feed():
         _ytfeed.update(at=time.time(), items=items)
     names = {c["name"] for c in chans}
     items = [v for v in _ytfeed["items"] if v["channel"] in names]
-    per = 6
+    try:
+        per = min(48, max(6, int(request.args.get("per", 6))))
+    except ValueError:
+        per = 6
     pages = max(1, -(-len(items) // per))
     try:
         page = min(max(1, int(request.args.get("page", 1))), pages)

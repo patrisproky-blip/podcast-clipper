@@ -201,8 +201,8 @@ a:hover{text-decoration:underline}
 #yw_player{padding:18px;border-radius:18px;box-shadow:var(--shadow)}
 #yw_title{font-size:19px;line-height:1.3}
 #yw_video{border-radius:14px!important;box-shadow:0 6px 24px rgba(0,0,0,.25)}
-#yw_results{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-@media (max-width:900px){#yw_results{grid-template-columns:repeat(auto-fill,minmax(200px,1fr))}}
+#yw_results{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:18px}
+main.wide{max-width:min(2000px,100%)}
 .ycard{background:var(--panel);border-radius:16px;overflow:hidden;cursor:pointer;box-shadow:var(--shadow);transition:transform .18s ease,box-shadow .18s ease}
 .ycard:hover{transform:translateY(-3px);box-shadow:0 10px 28px rgba(0,0,0,.16)}
 .ycard .th{position:relative;aspect-ratio:16/9;background:linear-gradient(135deg,#2c2c2e,#48484a)}
@@ -586,6 +586,7 @@ function showTab(t){
   if(t==="settings") fillSettings(true);
   if(t==="storage") loadStorage();
   if(t==="stream"){ favLoad(); recLoad(); }
+  document.querySelector("main").classList.toggle("wide",t==="ytw");
   ["topadd","herot","herop"].forEach(i=>{ const e=$(i); if(e) e.classList.toggle("hide",t==="ytw"); });
   if(t==="ytw"){ ywChLoad(); if(!$("yw_results").children.length||$("yw_head").textContent.startsWith("Nové")) ywFeed(ywFeedPage); }
   if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
@@ -943,10 +944,17 @@ function ywAgo(ts){
   if(d<30) return d===1?"včera":`před ${d} dny`; const mo=Math.floor(d/30); return mo<12?`před ${mo} měs.`:`před ${Math.floor(d/365)} r.`;
 }
 let ywFeedPage=1;
+function ywPer(){   // kolik karet se vejde na obrazovku (sloupce × řady)
+  const w=$("yw_results").clientWidth||900, cols=Math.max(1,Math.floor((w+18)/(240+18)));
+  const cardW=(w-18*(cols-1))/cols, cardH=cardW*9/16+84, top=$("yw_results").getBoundingClientRect().top||200;
+  const rows=Math.max(2,Math.floor((Math.max(window.innerHeight-Math.min(top,360)-60,420)+18)/(cardH+18)));
+  return Math.min(48,Math.max(6,cols*rows));
+}
+let ywRz=null; window.addEventListener("resize",()=>{ clearTimeout(ywRz); ywRz=setTimeout(()=>{ if(tab==="ytw"&&$("yw_head").textContent.startsWith("Nové")) ywFeed(1); },400); });
 async function ywFeed(page,force){
   ywFeedPage=page||1; $("yw_pager").innerHTML=""; 
   try{
-    const r=await api(`/api/ytw/feed?page=${ywFeedPage}${force?"&force=1":""}`);
+    const r=await api(`/api/ytw/feed?page=${ywFeedPage}&per=${ywPer()}${force?"&force=1":""}`);
     if(!r.channels){ $("yw_head").innerHTML=""; $("yw_results").innerHTML=""; $("yw_msg").textContent="Přidej vpravo kanály, které sleduješ, a tady se ukážou jejich nová videa. Nahoře můžeš i hledat."; return; }
     $("yw_msg").textContent="";
     $("yw_head").innerHTML=`<span>Nové od sledovaných kanálů</span><button class="small" onclick="ywFeed(1,true)">↻ Obnovit</button>`;
