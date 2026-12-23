@@ -1093,7 +1093,7 @@ def _ytw_codec(vc):
     return "h264" if vc.startswith("avc1") else "vp9" if vc.startswith(("vp9", "vp09")) else "av1" if vc.startswith("av01") else "other"
 
 
-def _ytw_extract(url):
+def _ytw_extract(url, vid=None):
     import yt_dlp
     from downloader import _base_opts
     opts = _base_opts() | {"skip_download": True, "noplaylist": True}
@@ -1133,8 +1133,19 @@ def _ytw_extract(url):
     live = bool(info.get("is_live"))
     if not formats and info.get("url"):      # živé vysílání: jeden hlavní proud
         formats["auto"] = {"url": info["url"], "headers": info.get("http_headers") or {}, "proto": "hls", "h": 0}
-    return {"id": info.get("id"), "title": info.get("title") or "", "channel": info.get("uploader") or "",
-            "duration": info.get("duration") or 0, "live": live, "formats": formats, "at": time.time(), "allowed": set()}
+    return {"id": vid or info.get("id"), "title": info.get("title") or "", "channel": info.get("uploader") or info.get("channel") or "",
+            "duration": info.get("duration") or 0, "live": live, "formats": formats, "at": time.time(), "allowed": set(),
+            "thumb": info.get("thumbnail") or "", "src": url}
+
+
+_ytw_alias = {}          # id záznamu (Kick, Twitch…) -> původní odkaz
+
+
+def _ytw_alias_id(url):
+    import hashlib
+    vid = "x" + hashlib.sha1(url.encode()).hexdigest()[:12]
+    _ytw_alias[vid] = url
+    return vid
 
 
 @app.get("/api/ytw/search")
@@ -1148,6 +1159,11 @@ def api_ytw_search():
             _ytw[d["id"]] = d
             return jsonify(results=[{"id": d["id"], "title": d["title"], "channel": d["channel"], "duration": d["duration"],
                                      "thumb": f"https://i.ytimg.com/vi/{d['id']}/mqdefault.jpg"}])
+        if re.match(r"https?://", q):          # záznam streamu z Kicku, Twitche a dalších stránek
+            vid = _ytw_alias_id(q)
+            d = _ytw[vid] = _ytw_extract(q, vid)
+            return jsonify(results=[{"id": vid, "title": d["title"], "channel": d["channel"], "duration": d["duration"],
+                                     "thumb": d.get("thumb") or ""}])
         import yt_dlp
         from downloader import _base_opts
         with yt_dlp.YoutubeDL(_base_opts() | {"skip_download": True, "extract_flat": True}) as ydl:
@@ -1375,12 +1391,12 @@ def api_ytw_info(vid):
     d = _ytw.get(vid)
     if not d or time.time() - d["at"] > 1800:
         try:
-            d = _ytw[vid] = _ytw_extract(f"https://www.youtube.com/watch?v={vid}")
+            d = _ytw[vid] = _ytw_extract(_ytw_alias.get(vid) or f"https://www.youtube.com/watch?v={vid}", vid if vid in _ytw_alias else None)
         except Exception as e:  # noqa: BLE001
             return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
     qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0), "codec": d["formats"][k].get("codec", ""), "vc": d["formats"][k].get("vc", ""), "ext": d["formats"][k].get("ext", "mp4"), "w": d["formats"][k].get("w", 0), "tbr": d["formats"][k].get("tbr", 0)} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
-                   url=f"https://www.youtube.com/watch?v={vid}")
+                   url=d.get("src") or f"https://www.youtube.com/watch?v={vid}")
 
 
 def _ytw_get(vid, fid):

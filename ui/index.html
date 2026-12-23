@@ -327,7 +327,7 @@ main.wide{max-width:min(2000px,100%)}
         <div class="actions" style="margin-top:12px"><button class="primary" onclick="recClip()">Vytvořit klip z úseku</button><button onclick="recAuto()">Vybrat nejlepší momenty automaticky</button><button class="danger" onclick="recDel()">Smazat nahrávku</button></div>
       </div>
     <div id="st_empty" class="empty">Právě se nenahrává žádný stream.<br>Vlož odkaz na běžící stream nahoře (nejlépe s volbou „Ručně“) a tady se objeví přehrávač s ovládáním klipů.
-      <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
+      <div style="margin-top:16px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><input id="st_watch_url" placeholder="Nebo jen sledovat: odkaz na živý stream nebo záznam" style="min-width:280px;flex:1;max-width:420px"><button onclick="stWatchOnly()">Jen sledovat</button></div>
       <div class="hint" style="margin-top:6px">Při sledování se nic nenahrává a nevznikají klipy. Nahrávání můžeš kdykoli zapnout tlačítkem nad přehrávačem.</div></div>
     <div id="st_main" class="hide">
       <div class="st_player"><div id="st_box" class="st_box"><iframe id="st_frame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe><div id="st_twitch" class="hide"></div><video id="st_video" class="hide" playsinline muted></video>
@@ -1103,6 +1103,9 @@ function ywQuality(q){ const v=$("yw_video"); const t=v.currentTime, was=!v.paus
 function ywClose(){ ywStop(); $("yw_player").classList.add("hide"); ywInfo=null; }
 async function stWatchOnly(){
   const url=$("st_watch_url").value.trim(); if(!url) return;
+  if(/kick\.com\/(?:[^\/]+\/)?videos?\/|twitch\.tv\/(?:[^\/]+\/)?videos?\/|\/clip\//i.test(url)){   // záznam, ne živé vysílání: přehraje se v přehrávači videí
+    $("st_watch_url").value=""; showTab("ytw"); $("yw_q").value=url; ywSearch(); return;
+  }
   try{ await api("/api/jobs","POST",{url,live_mode:"watch"}); $("st_watch_url").value=""; refresh(); }catch(e){ alert(e.message); }
 }
 async function stRecord(mode){
