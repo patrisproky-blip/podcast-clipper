@@ -227,12 +227,15 @@ main.wide{max-width:min(2000px,100%)}
 .ybox video{width:100%;max-height:72vh;display:block;background:#000;cursor:pointer}
 .ybox:fullscreen{border-radius:0;display:flex;align-items:center}.ybox:fullscreen video{max-height:100vh;height:100vh;object-fit:contain}
 .ybox.ctl .st_bar,.ybox.paused .st_bar{opacity:1;pointer-events:auto}
+/* skrytá lišta se nevykresluje vůbec (rozmazání přes běžící video zbytečně zatěžuje procesor) */
+.st_bar{visibility:hidden;transition:opacity .2s,visibility 0s linear .2s}
+#st_box.ctl .st_bar,.ybox.ctl .st_bar,.ybox.paused .st_bar{visibility:visible;transition-delay:0s}
 .ybox .st_bar{left:12px;right:12px;bottom:12px;flex-wrap:wrap}
 .ybar #yw_seek{order:-1;flex:1 1 100%!important;width:100%}
 .ybar #yw_vol{width:90px!important;flex:0 1 90px}
 .ybar #yw_time{flex:1 1 auto}
 #yw_video{border-radius:0!important;box-shadow:none!important}
-.pl{gap:6px 10px;background:rgba(24,24,27,.62)!important;-webkit-backdrop-filter:blur(20px) saturate(170%);backdrop-filter:blur(20px) saturate(170%);border-radius:18px!important;padding:8px 14px!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 10px 34px rgba(0,0,0,.4);color:#fff}
+.pl{gap:6px 10px;background:rgba(24,24,27,.62)!important;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-radius:18px!important;padding:8px 14px!important;border:1px solid rgba(255,255,255,.09)!important;box-shadow:0 10px 34px rgba(0,0,0,.4);color:#fff}
 .pl button{background:transparent!important;width:36px!important;height:36px;min-width:0!important;padding:0!important;border-radius:50%!important;display:inline-flex;align-items:center;justify-content:center;color:#fff;transition:background .15s,transform .1s}
 .pl button:hover{background:rgba(255,255,255,.18)!important}.pl button:active{transform:scale(.92)}
 .pl button svg{width:20px;height:20px;fill:currentColor;display:block}
@@ -1063,14 +1066,20 @@ async function ywBest(qs){
   const fb=ok.find(q=>q.codec==="h264"&&parseInt(q.q)<=1080)||ok.find(q=>parseInt(q.q)<=1080)||ok[0];
   if(!navigator.mediaCapabilities||!navigator.mediaCapabilities.decodingInfo) return fb;
   const order=[...ok].sort((a,b)=>parseInt(b.q)-parseInt(a.q)||(b.fps||0)-(a.fps||0));
+  let soft=null;
   for(const q of order){
     const h=parseInt(q.q), w=q.w||Math.round(h*16/9), fps=q.fps||30;
     const ct=`${q.ext==="webm"?"video/webm":"video/mp4"}; codecs="${q.vc||(q.codec==="h264"?"avc1.640028":"vp09.00.40.08")}"`;
     try{
       const r=await navigator.mediaCapabilities.decodingInfo({type:"file",video:{contentType:ct,width:w,height:h,bitrate:Math.max(1,(q.tbr||5000))*1000,framerate:fps}});
-      if(r.supported&&r.smooth) return q;
+      if(r.supported&&r.smooth){
+        if(r.powerEfficient) return q;          // dekóduje grafická karta: skoro nezatěžuje procesor
+        if(!soft) soft=q;                        // jen procesor: použije se, když nic lepšího není
+      }
     }catch(e){}
   }
+  // žádná kvalita s hardwarovým dekódováním: nejvyšší do 1080p, aby procesor nešel na doraz
+  if(soft) return (parseInt(soft.q)>1080&&fb&&parseInt(fb.q)<=1080)?fb:soft;
   return fb;
 }
 async function ywOpen(id){

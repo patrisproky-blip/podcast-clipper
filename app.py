@@ -1447,7 +1447,7 @@ def api_ytw_stream(vid, fid):
         def gen0():
             try:
                 while True:
-                    chunk = r.read(256 * 1024)
+                    chunk = r.read(1024 * 1024)
                     if not chunk:
                         break
                     yield chunk
@@ -1463,7 +1463,7 @@ def api_ytw_stream(vid, fid):
         try:
             while True:
                 while True:
-                    chunk = cur.read(256 * 1024)
+                    chunk = cur.read(1024 * 1024)
                     if not chunk:
                         break
                     pos += len(chunk)
@@ -2357,6 +2357,9 @@ def run_native_window(url, port):
             webview.settings["ALLOW_DOWNLOADS"] = True    # stahování hlášení chyby a podobně
         except Exception:  # noqa: BLE001
             pass
+        if sys.platform == "win32":      # hardwarové dekódování a vykreslování videa v okně aplikace
+            os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                                  "--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy")
         webview.create_window("Podcast Clipper", url, width=1360, height=900, min_size=(1000, 680))
         webview.start()
         return "closed"
