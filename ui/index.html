@@ -1057,15 +1057,29 @@ function ywDual(v,src){
   on("timeupdate",()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.4) a.currentTime=v.currentTime; });
   v.muted=true; ywApplyVol();
 }
+async function ywBest(qs){
+  // nejvyšší kvalita, kterou tento počítač zvládne přehrát plynule (zjištěno přímo v přehrávači)
+  const ok=qs.filter(q=>q.q!=="auto");
+  const fb=ok.find(q=>q.codec==="h264"&&parseInt(q.q)<=1080)||ok.find(q=>parseInt(q.q)<=1080)||ok[0];
+  if(!navigator.mediaCapabilities||!navigator.mediaCapabilities.decodingInfo) return fb;
+  const order=[...ok].sort((a,b)=>parseInt(b.q)-parseInt(a.q)||(b.fps||0)-(a.fps||0));
+  for(const q of order){
+    const h=parseInt(q.q), w=q.w||Math.round(h*16/9), fps=q.fps||30;
+    const ct=`${q.ext==="webm"?"video/webm":"video/mp4"}; codecs="${q.vc||(q.codec==="h264"?"avc1.640028":"vp09.00.40.08")}"`;
+    try{
+      const r=await navigator.mediaCapabilities.decodingInfo({type:"file",video:{contentType:ct,width:w,height:h,bitrate:Math.max(1,(q.tbr||5000))*1000,framerate:fps}});
+      if(r.supported&&r.smooth) return q;
+    }catch(e){}
+  }
+  return fb;
+}
 async function ywOpen(id){
   ywStop(); $("yw_player").classList.remove("hide"); $("yw_title").textContent="Načítám…"; $("yw_chan").textContent="";
   $("yw_player").scrollIntoView({behavior:"smooth",block:"nearest"});
   try{
     const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
     $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":""); ywSaveBtn();
-    // výchozí kvalita: nejvyšší do 1080p
-    // nejplynulejší: nejvyšší H.264 (počítač ho dekóduje hardwarově), jinak nejvyšší do 1080p
-    const pick=i.qualities.find(q=>q.codec==="h264"&&parseInt(q.q)<=1080)||i.qualities.find(q=>parseInt(q.q)<=1080)||i.qualities[0];
+    const pick=await ywBest(i.qualities);
     $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")+(q.codec==="vp9"||q.codec==="av1"?" · náročné":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
     $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
