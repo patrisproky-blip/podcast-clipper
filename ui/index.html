@@ -259,6 +259,16 @@ main.wide{max-width:min(2000px,100%)}
 .ycard .ysv.on{background:#007aff}
 .ycard .ysv svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
 .ycard .ysv.on svg{fill:currentColor}
+
+.ycard .th .ypb{position:absolute;left:0;bottom:0;height:3px;background:#ff3b30;border-radius:0 2px 2px 0}
+.ylist{max-height:38vh;overflow:auto;border:1px solid rgba(120,120,128,.25);border-radius:12px;padding:4px}
+.ylist label{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:14px}
+.ylist label:hover{background:rgba(120,120,128,.12)}
+.ylist label.dis{opacity:.45;cursor:default}
+.ylist input{width:auto;margin:0;flex:none}
+.ylist .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#yw_chlist{max-height:62vh;overflow:auto}
+#ymodal h3{margin:14px 0 8px;font-size:15px}
 </style>
 </head>
 <body>
@@ -400,6 +410,7 @@ main.wide{max-width:min(2000px,100%)}
           <button id="yw_mute" onclick="ywMute()" title="Zvuk"></button>
           <input id="yw_vol" type="range" min="0" max="200" value="100" style="width:110px" oninput="ywVolume(this.value)" aria-label="Hlasitost">
           <span class="hint" id="yw_vol_v" style="min-width:38px">100 %</span>
+          <select id="yw_rate" onchange="ywRate(this.value)" aria-label="Rychlost"><option value="0.5">0,5×</option><option value="0.75">0,75×</option><option value="1" selected>1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option></select>
           <select id="yw_qual" onchange="ywQuality(this.value)" aria-label="Kvalita"></select>
           <button onclick="ywFull()" title="Celá obrazovka"></button>
         </div>
@@ -413,6 +424,7 @@ main.wide{max-width:min(2000px,100%)}
   <div id="yw_chs" style="flex:0 0 220px;width:220px">
     <div class="yh">Kanály</div>
     <div id="yw_chlist"></div>
+    <button class="small" style="width:100%;margin-top:10px" onclick="ywImOpen()">⇩ Importovat z YouTube</button>
     <div class="yadd"><input id="yw_churl" placeholder="@kanal nebo odkaz" style="flex:1;min-width:0" onkeydown="if(event.key==='Enter')ywChAdd()"><button class="small" onclick="ywChAdd()">+</button></div>
   </div></div>
   </section>
@@ -548,6 +560,27 @@ main.wide{max-width:min(2000px,100%)}
 </main>
 </div>
 <div id="toast"></div>
+
+<div id="ymodal" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
+  <div class="card" style="max-width:720px;width:100%;max-height:94vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0;font-size:20px;font-weight:700;color:var(--text)">Import z YouTube</h2><button class="small" onclick="ywImClose()">Zavřít</button></div>
+    <div class="hint" style="margin:10px 0">Aplikace se nemůže přihlásit k tvému účtu, ale YouTube ti dá všechno ke stažení zdarma:<br>
+      1. Otevři <b>takeout.google.com</b>, dej „Zrušit výběr všech“ a zaškrtni jen <b>YouTube a YouTube Music</b> (v „Všechna data YouTube“ nech odběry a seznamy videí).<br>
+      2. Vytvoř export a stáhni ZIP.<br>
+      3. Vlož ZIP (nebo jen CSV soubory) sem. Pak si vybereš, co se přenese.</div>
+    <input type="file" id="yim_file" accept=".zip,.csv" multiple style="display:none" onchange="ywImFiles(this.files)">
+    <button class="primary" style="width:auto" onclick="$('yim_file').click()">Vybrat soubor z Takeoutu…</button>
+    <span class="hint" id="yim_msg" style="margin-left:10px"></span>
+    <div id="yim_body" class="hide">
+      <h3>Kanály <span class="hint" id="yim_chcnt"></span></h3>
+      <div style="display:flex;gap:8px;margin-bottom:8px"><input id="yim_find" placeholder="Hledat kanál" oninput="ywImFilter()" style="flex:1"><button class="small" style="width:auto" onclick="ywImAll(true)">Vybrat vše</button><button class="small" style="width:auto" onclick="ywImAll(false)">Nic</button></div>
+      <div id="yim_chs" class="ylist"></div>
+      <h3>Seznamy videí (uloží se do „Uložené“)</h3>
+      <div id="yim_pls" class="ylist"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px"><span class="hint" id="yim_sum"></span><button class="primary" style="width:auto" onclick="ywImGo()">Importovat vybrané</button></div>
+    </div>
+  </div>
+</div>
 
 <div id="capmodal" class="hide" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:50;display:none;align-items:center;justify-content:center;padding:16px">
   <div class="card" style="max-width:860px;width:100%;max-height:96vh;overflow:auto;display:flex;gap:20px;flex-wrap:wrap">
@@ -946,10 +979,10 @@ async function ywLater(){
   ywCards(l.map(x=>({...x,thumb:`https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`,published:0})));
 }
 function ywCards(res){
-  ywCur={}; res.forEach(v=>{ ywCur[v.id]=v; });
+  ywCur={}; res.forEach(v=>{ ywCur[v.id]=v; }); const pos=ywPosAll();
   $("yw_results").innerHTML=res.map(v=>`<div class="ycard" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
-    <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}</div>
-    <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title)}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
+    <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}${pos[v.id]?`<i class="ypb" style="width:${Math.min(100,pos[v.id].t/pos[v.id].d*100)}%"></i>`:""}</div>
+    <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title||"Načítám název…")}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
 }
 
 async function ywChLoad(){
@@ -1044,6 +1077,85 @@ function ywSeekTo(x){ const v=$("yw_video"); ywDrag=false; if(isFinite(v.duratio
   const b=$("rec_box"); let tm=null; b.classList.add("paused");
   const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
   b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true}); b.addEventListener("mouseleave",()=>b.classList.remove("ctl")); })();
+
+/* ---- pokračování tam, kde jsi skončil ---- */
+const ywPosAll=()=>{ try{ return JSON.parse(localStorage.getItem("yw_pos")||"{}"); }catch(e){ return {}; } };
+function ywPosSet(id,t,d){
+  try{
+    const m=ywPosAll();
+    if(!id||!isFinite(d)||!d) return;
+    if(t<10||t>d-15) delete m[id]; else m[id]={t:Math.floor(t),d:Math.floor(d),at:Date.now()};
+    const ks=Object.keys(m); if(ks.length>300){ ks.sort((a,b)=>m[a].at-m[b].at).slice(0,ks.length-300).forEach(k=>delete m[k]); }
+    localStorage.setItem("yw_pos",JSON.stringify(m));
+  }catch(e){}
+}
+let ywPosT=0;
+function ywPosTick(force){ const v=$("yw_video"); if(!ywInfo||ywInfo.live||!v.duration) return; if(force||Date.now()-ywPosT>5000){ ywPosT=Date.now(); ywPosSet(ywInfo.id,v.currentTime,v.duration); } }
+$("yw_video").addEventListener("timeupdate",()=>ywPosTick(false));
+$("yw_video").addEventListener("pause",()=>ywPosTick(true));
+/* ---- rychlost a klávesy ---- */
+let ywRateV=1; try{ ywRateV=+localStorage.getItem("yw_rate")||1; }catch(e){}
+function ywRate(x){ ywRateV=+x; if(document.activeElement&&document.activeElement.tagName==="SELECT") document.activeElement.blur(); try{ localStorage.setItem("yw_rate",String(ywRateV)); }catch(e){} const v=$("yw_video"); v.playbackRate=ywRateV; $("yw_rate").value=String(ywRateV); if(ywAud) ywAud.playbackRate=ywRateV; $("yw_rate").value=String(ywRateV); }
+function ywSkip(dt){ const v=$("yw_video"); if(!isFinite(v.duration)) return; v.currentTime=Math.max(0,Math.min(v.duration,v.currentTime+dt)); }
+document.addEventListener("keydown",e=>{
+  if(tab!=="ytw"||!ywInfo||e.ctrlKey||e.metaKey||e.altKey) return;
+  if($("ymodal").style.display==="flex") return;
+  const t=e.target; if(t&&(t.tagName==="TEXTAREA"||t.tagName==="SELECT"||(t.tagName==="INPUT"&&t.type!=="range"))) return;
+  const v=$("yw_video"); let used=true;
+  switch(e.key){
+    case " ": case "k": ywToggle(); break;
+    case "ArrowLeft": ywSkip(-5); break; case "ArrowRight": ywSkip(5); break;
+    case "j": ywSkip(-10); break; case "l": ywSkip(10); break;
+    case "ArrowUp": ywVolume(Math.min(200,ywVol+5)); break; case "ArrowDown": ywVolume(Math.max(0,ywVol-5)); break;
+    case "m": ywMute(); break; case "f": ywFull(); break;
+    case ">": case ".": { const o=[...$("yw_rate").options].map(x=>+x.value), i=o.indexOf(ywRateV); if(i<o.length-1) ywRate(o[i+1]); break; }
+    case "<": case ",": { const o=[...$("yw_rate").options].map(x=>+x.value), i=o.indexOf(ywRateV); if(i>0) ywRate(o[i-1]); break; }
+    default: if(/^[0-9]$/.test(e.key)&&isFinite(v.duration)){ v.currentTime=v.duration*(+e.key)/10; } else used=false;
+  }
+  if(used) e.preventDefault();
+});
+/* ---- import z YouTube ---- */
+let ywIm={ch:new Map(),pl:[]};
+function ywImOpen(){ ywIm={ch:new Map(),pl:[]}; $("yim_body").classList.add("hide"); $("yim_msg").textContent=""; $("ymodal").style.display="flex"; }
+function ywImClose(){ $("ymodal").style.display="none"; }
+async function ywImFiles(files){
+  $("yim_msg").textContent="Čtu soubory…";
+  for(const f of files){
+    try{
+      const r=await fetch("/api/ytw/import/parse",{method:"POST",headers:{"X-Filename":encodeURIComponent(f.name)},body:f});
+      const j=await r.json(); if(!r.ok) throw new Error(j.error||"Chyba");
+      j.channels.forEach(c=>{ if(!ywIm.ch.has(c.id)) ywIm.ch.set(c.id,c); });
+      j.playlists.forEach(p=>ywIm.pl.push(p));
+    }catch(e){ $("yim_msg").textContent=e.message; return; }
+  }
+  $("yim_file").value="";
+  if(!ywIm.ch.size&&!ywIm.pl.length){ $("yim_msg").textContent="V souboru jsem nenašel kanály ani videa. Zkus ZIP z Takeoutu nebo soubor s odběry."; return; }
+  $("yim_msg").textContent=""; $("yim_body").classList.remove("hide");
+  const pls=ywIm.pl;
+  $("yim_pls").innerHTML=pls.length?pls.map((p,i)=>`<label><input type="checkbox" class="yim-pl" data-i="${i}" ${/watch later|později|podívat/i.test(p.name)?"checked":""} onchange="ywImSum()"><span class="n">${esc(p.name)}</span><span class="hint">${p.ids.length} videí</span></label>`).join(""):'<div class="hint" style="padding:8px">Žádný seznam videí.</div>';
+  ywImRender(); ywImSum();
+}
+function ywImRender(){
+  const q=($("yim_find").value||"").toLowerCase();
+  $("yim_chs").innerHTML=[...ywIm.ch.values()].sort((a,b)=>a.title.localeCompare(b.title,"cs")).map(c=>`<label class="${c.have?"dis":""}" data-t="${esc(c.title.toLowerCase())}" style="${c.title.toLowerCase().includes(q)?"":"display:none"}"><input type="checkbox" class="yim-ch" data-id="${esc(c.id)}" ${c.have?"disabled":"checked"} onchange="ywImSum()"><span class="n">${esc(c.title)}</span>${c.have?'<span class="hint">už přidáno</span>':""}</label>`).join("")||'<div class="hint" style="padding:8px">Žádné kanály.</div>';
+}
+function ywImFilter(){ const q=$("yim_find").value.toLowerCase(); document.querySelectorAll("#yim_chs label").forEach(l=>{ l.style.display=(l.dataset.t||"").includes(q)?"":"none"; }); }
+function ywImAll(on){ document.querySelectorAll("#yim_chs label").forEach(l=>{ if(l.style.display==="none") return; const c=l.querySelector("input"); if(c&&!c.disabled) c.checked=on; }); ywImSum(); }
+function ywImSum(){
+  const nc=document.querySelectorAll(".yim-ch:checked").length;
+  const ids=new Set(); document.querySelectorAll(".yim-pl:checked").forEach(c=>ywIm.pl[+c.dataset.i].ids.forEach(x=>ids.add(x)));
+  $("yim_sum").textContent=`Vybráno: ${nc} kanálů, ${ids.size} videí`; $("yim_chcnt").textContent=`(${ywIm.ch.size})`;
+}
+async function ywImGo(){
+  const channels=[...document.querySelectorAll(".yim-ch:checked")].map(c=>ywIm.ch.get(c.dataset.id));
+  const ids=new Set(); document.querySelectorAll(".yim-pl:checked").forEach(c=>ywIm.pl[+c.dataset.i].ids.forEach(x=>ids.add(x)));
+  if(!channels.length&&!ids.size){ toast("Nic není vybráno"); return; }
+  try{
+    const r=await api("/api/ytw/import","POST",{channels,videos:[...ids]});
+    ywImClose(); toast(`Přidáno: ${r.channels} kanálů, ${r.videos} videí`); ywChLoad(); ywSavedLoad(); ywFeedPage=1;
+    if($("yt_later").classList.contains("on")){ setTimeout(ywLater,3000); } else ywFeed(1,true);
+  }catch(e){ toast(e.message); }
+}
 let ywAud=null, ywSync=[];
 function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
   ywSync.forEach(([ev,fn])=>v.removeEventListener(ev,fn)); ywSync=[]; if(ywAud){ ywAud.pause(); ywAud.removeAttribute("src"); ywAud.load(); ywAud=null; } }
@@ -1091,13 +1203,13 @@ async function ywOpen(id){
     const pick=await ywBest(i.qualities);
     $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")+(q.codec==="vp9"||q.codec==="av1"?" · náročné":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
-    $("yw_qual").value=pick.q; ywPlay(pick.q,0,true);
+    $("yw_qual").value=pick.q; const p=ywPosAll()[i.id]; const st=(p&&!i.live)?p.t:0; if(st) toast("Pokračuji od "+ywMS(st)); ywPlay(pick.q,st,true);
   }catch(e){ $("yw_title").textContent=e.message; }
 }
 function ywPlay(q,t,auto){
   const v=$("yw_video"), meta=ywInfo.qualities.find(x=>x.q===q); ywStop(); $("yw_chan").textContent=ywInfo.channel+(ywInfo.live?" · živě":"");
   const src=`/api/ytw/${encodeURIComponent(ywInfo.id)}/${encodeURIComponent(q)}/s`;
-  const go=()=>{ v.currentTime=t||0; ywApplyVol(); if(auto) v.play().catch(()=>{}); };
+  const go=()=>{ v.currentTime=t||0; ywApplyVol(); v.playbackRate=ywRateV; $("yw_rate").value=String(ywRateV); if(ywAud) ywAud.playbackRate=ywRateV; if(auto) v.play().catch(()=>{}); };
   if(meta&&meta.dual) ywDual(v,src);
   if(meta&&meta.proto==="hls"){
     const start=()=>{
@@ -1108,8 +1220,8 @@ function ywPlay(q,t,auto){
     if(window.Hls) start(); else { const sc=document.createElement("script"); sc.src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"; sc.onload=start; sc.onerror=()=>{ $("yw_chan").textContent="Nepodařilo se načíst přehrávač (chybí připojení k internetu)."; }; document.head.appendChild(sc); }
   } else { v.src=src; v.onloadedmetadata=go; }
 }
-function ywQuality(q){ const v=$("yw_video"); const t=v.currentTime, was=!v.paused; ywPlay(q,t,was); }
-function ywClose(){ ywStop(); $("yw_player").classList.add("hide"); ywInfo=null; }
+function ywQuality(q){ if(document.activeElement&&document.activeElement.tagName==="SELECT") document.activeElement.blur(); const v=$("yw_video"); const t=v.currentTime, was=!v.paused; ywPlay(q,t,was); }
+function ywClose(){ ywPosTick(true); ywStop(); $("yw_player").classList.add("hide"); ywInfo=null; }
 async function stWatchOnly(){
   const url=$("st_watch_url").value.trim(); if(!url) return;
   if(/kick\.com\/(?:[^\/]+\/)?videos?\/|twitch\.tv\/(?:[^\/]+\/)?videos?\/|\/clip\//i.test(url)){   // záznam, ne živé vysílání: přehraje se v přehrávači videí

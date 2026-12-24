@@ -4,7 +4,9 @@ import datetime
 import json
 import logging
 import multiprocessing
+import io
 import os
+import zipfile
 import platform
 import queue
 import re
@@ -1209,18 +1211,48 @@ def _ytch_fetch(url, n=12):
 
 
 def _ytch_refresh(urls):
+    """Kontrola nových videí: levně přes RSS, yt-dlp jen pro pár kanálů bez loga (aby šlo sledovat i stovky kanálů)."""
+    from concurrent.futures import ThreadPoolExecutor
     try:
-        for u in urls:
+        chans = {x["url"]: x for x in (load_settings().get("ytchannels") or [])}
+
+        def rss(u):
+            ch = chans.get(u)
+            if not ch or not ch.get("cid"):
+                return u, None
+            try:
+                return u, [v["id"] for v in _ytfeed_one(ch)]
+            except Exception:  # noqa: BLE001
+                return u, None
+        with ThreadPoolExecutor(max_workers=12) as ex:
+            res = list(ex.map(rss, urls))
+        for u, ids in res:
+            if ids is not None:
+                _ytch["latest"][u] = ids
+        budget = 8
+        for u, ids in res:
+            ch = chans.get(u)
+            if not ch or budget <= 0 or (ids is not None and ch.get("avatar")):
+                continue
+            budget -= 1
             try:
                 _n, ents, av, cid = _ytch_fetch(u, 8)
-                _ytch["latest"][u] = [e["id"] for e in ents]
+                if ids is None:
+                    _ytch["latest"][u] = [e["id"] for e in ents]
                 st = load_settings()
                 for x in st.get("ytchannels") or []:       # synchronizace loga a názvu s originálem
-                    if x.get("url") == u and ((av and x.get("avatar") != av) or (_n and x.get("name") != _n) or (cid and x.get("cid") != cid)):
+                    if x.get("url") == u:
                         x["avatar"] = av or x.get("avatar", ""); x["name"] = _n or x["name"]; x["cid"] = cid or x.get("cid", "")
                         save_settings(st)
             except Exception:  # noqa: BLE001
                 pass
+        st = load_settings()
+        changed = False
+        for x in st.get("ytchannels") or []:
+            if x.get("init") and _ytch["latest"].get(x["url"]) is not None:
+                x["seen"] = list(_ytch["latest"][x["url"]]); x.pop("init", None); changed = True
+        if changed:
+            save_settings(st)
         _ytch["at"] = time.time()
     finally:
         _ytch["busy"] = False
@@ -1254,7 +1286,7 @@ def api_ytw_channels_add():
     s = load_settings()
     lst = [x for x in (s.get("ytchannels") or []) if x.get("url") != url]
     lst.append({"name": name or url.rsplit("/", 1)[-1], "url": url, "avatar": av, "cid": cid, "seen": [e["id"] for e in ents]})
-    s["ytchannels"] = lst[-100:]
+    s["ytchannels"] = lst[-400:]
     save_settings(s)
     _ytch["latest"][url] = [e["id"] for e in ents]
     _ytfeed["at"] = 0.0
@@ -1304,6 +1336,7 @@ def _ytfeed_one(ch):
     with urllib.request.urlopen(req, timeout=12) as r:
         root = ET.fromstring(r.read())
     seen = set(ch.get("seen") or [])
+    init = bool(ch.get("init"))          # právě importovaný kanál: dosavadní videa se berou jako vidělá
     out = []
     for e in root.findall("a:entry", ns):
         vid = (e.findtext("y:videoId", "", ns) or "").strip()
@@ -1314,7 +1347,7 @@ def _ytfeed_one(ch):
         except Exception:  # noqa: BLE001
             ts = 0
         out.append({"id": vid, "title": e.findtext("a:title", "", ns) or "", "channel": ch["name"], "avatar": ch.get("avatar", ""),
-                    "published": ts, "new": vid not in seen, "duration": 0,
+                    "published": ts, "new": (vid not in seen) and not init, "duration": 0,
                     "thumb": f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg"})
     return out
 
@@ -1337,7 +1370,7 @@ def api_ytw_feed():
                 return _ytfeed_one(ch)
             except Exception:  # noqa: BLE001
                 return []
-        with ThreadPoolExecutor(max_workers=6) as ex:
+        with ThreadPoolExecutor(max_workers=12) as ex:
             items = [v for lst in ex.map(one, chans) for v in lst]
         items.sort(key=lambda v: -v["published"])
         _ytfeed.update(at=time.time(), items=items)
@@ -1370,7 +1403,7 @@ def api_ytw_later_add():
     lst = [x for x in (st.get("ytlater") or []) if x.get("id") != vid]
     lst.insert(0, {"id": vid, "title": str(d.get("title", ""))[:200], "channel": str(d.get("channel", ""))[:100],
                    "duration": int(d.get("duration") or 0), "avatar": str(d.get("avatar", ""))[:400], "at": time.time()})
-    st["ytlater"] = lst[:500]
+    st["ytlater"] = lst[:1000]
     save_settings(st)
     return jsonify(ok=True, count=len(st["ytlater"]))
 
@@ -1382,6 +1415,119 @@ def api_ytw_later_del():
     st["ytlater"] = [x for x in (st.get("ytlater") or []) if x.get("id") != vid]
     save_settings(st)
     return jsonify(ok=True, count=len(st["ytlater"]))
+
+
+_yt_fill_busy = {"on": False}
+
+
+def _yt_fill_titles():
+    """Doplní názvy u videí importovaných jen podle ID."""
+    try:
+        import yt_dlp
+        from downloader import _base_opts
+        while True:
+            todo = [x["id"] for x in (load_settings().get("ytlater") or []) if not x.get("title")][:6]
+            if not todo:
+                break
+            for vid in todo:
+                info = None
+                try:
+                    with yt_dlp.YoutubeDL(_base_opts() | {"skip_download": True, "noplaylist": True}) as y:
+                        info = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+                except Exception:  # noqa: BLE001
+                    pass
+                st = load_settings()
+                for x in st.get("ytlater") or []:
+                    if x.get("id") == vid:
+                        x["title"] = (info or {}).get("title") or "(video už není dostupné)"
+                        x["channel"] = (info or {}).get("uploader") or x.get("channel", "")
+                        x["duration"] = int((info or {}).get("duration") or 0)
+                save_settings(st)
+    finally:
+        _yt_fill_busy["on"] = False
+
+
+def _yt_parse_csv(fname, text):
+    import csv
+    chans, vids = [], []
+    for r in csv.reader(io.StringIO(text.lstrip("\ufeff"))):
+        cells = [c.strip() for c in r]
+        cid = next((c for c in cells if re.fullmatch(r"UC[\w-]{22}", c)), None)
+        if cid:
+            title = next((c for c in reversed(cells) if c and c != cid and not c.startswith("http")), "")
+            chans.append({"id": cid, "title": title or cid})
+        elif cells and re.fullmatch(r"[\w-]{11}", cells[0]):
+            vids.append(cells[0])
+    name = re.sub(r"[-_ ]*(videos?|videa)?\.csv$", "", os.path.basename(fname), flags=re.I) or fname
+    return chans, ([{"name": name, "ids": list(dict.fromkeys(vids))}] if vids else [])
+
+
+@app.post("/api/ytw/import/parse")
+def api_ytw_import_parse():
+    """Rozebere soubor z Google Takeout (CSV nebo celý ZIP) a vrátí kanály a seznamy videí k výběru."""
+    data = request.get_data(cache=False)
+    if len(data) > 40 * 1024 * 1024:
+        return jsonify(error="Soubor je příliš velký."), 413
+    fname = request.headers.get("X-Filename", "soubor.csv")
+    try:
+        from urllib.parse import unquote
+        fname = unquote(fname)
+    except Exception:  # noqa: BLE001
+        pass
+    files = []
+    if data[:2] == b"PK":
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                for n in zf.namelist():
+                    if n.lower().endswith(".csv"):
+                        files.append((n, zf.read(n).decode("utf-8", "replace")))
+        except zipfile.BadZipFile:
+            return jsonify(error="ZIP se nepodařilo otevřít."), 400
+    else:
+        files.append((fname, data.decode("utf-8", "replace")))
+    chans, lists = {}, []
+    for n, t in files:
+        c, p = _yt_parse_csv(n, t)
+        for x in c:
+            chans.setdefault(x["id"], x)
+        lists += p
+    have = {x.get("cid") for x in (load_settings().get("ytchannels") or [])}
+    return jsonify(channels=[dict(x, have=x["id"] in have) for x in chans.values()], playlists=lists)
+
+
+@app.post("/api/ytw/import")
+def api_ytw_import():
+    d = request.get_json(silent=True) or {}
+    st = load_settings()
+    lst = st.get("ytchannels") or []
+    have = {x.get("cid") for x in lst}
+    added = 0
+    for c in d.get("channels") or []:
+        cid = str(c.get("id", ""))
+        if not re.fullmatch(r"UC[\w-]{22}", cid) or cid in have or len(lst) >= 400:
+            continue
+        lst.append({"name": str(c.get("title") or cid)[:100], "url": f"https://www.youtube.com/channel/{cid}", "cid": cid,
+                    "avatar": "", "seen": [], "init": True})
+        have.add(cid)
+        added += 1
+    st["ytchannels"] = lst
+    later = st.get("ytlater") or []
+    ids = {x["id"] for x in later}
+    nv = 0
+    for vid in (d.get("videos") or [])[:2000]:
+        vid = str(vid)
+        if re.fullmatch(r"[\w-]{11}", vid) and vid not in ids and len(later) < 1000:
+            later.append({"id": vid, "title": "", "channel": "", "duration": 0, "avatar": "", "at": time.time() - len(later)})
+            ids.add(vid)
+            nv += 1
+    st["ytlater"] = later
+    save_settings(st)
+    _ytfeed["at"] = 0.0
+    _ytch["at"] = 0.0
+    if nv and not _yt_fill_busy["on"]:
+        _yt_fill_busy["on"] = True
+        threading.Thread(target=_yt_fill_titles, daemon=True).start()
+    return jsonify(ok=True, channels=added, videos=nv)
 
 
 @app.get("/api/ytw/<vid>/info")
