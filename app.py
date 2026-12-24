@@ -1174,7 +1174,8 @@ def api_ytw_search():
         return jsonify(error=f"Hledání se nepovedlo: {str(e)[:160]}"), 502
     res = [{"id": e["id"], "title": e.get("title") or "", "channel": e.get("uploader") or e.get("channel") or "",
             "duration": e.get("duration") or 0, "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"}
-           for e in (info.get("entries") or []) if e and e.get("id")]
+           for e in (info.get("entries") or []) if e and e.get("id") and "/shorts/" not in str(e.get("url") or "")
+           and not (e.get("duration") and e["duration"] <= 61 and "#short" in str(e.get("title") or "").lower())]
     return jsonify(results=res)
 
 
@@ -1341,6 +1342,9 @@ def _ytfeed_one(ch):
     for e in root.findall("a:entry", ns):
         vid = (e.findtext("y:videoId", "", ns) or "").strip()
         if not vid:
+            continue
+        link = next((l.get("href", "") for l in e.findall("a:link", ns)), "")
+        if "/shorts/" in link:            # žádná shorts videa
             continue
         try:
             ts = datetime.datetime.fromisoformat(e.findtext("a:published", "", ns).replace("Z", "+00:00")).timestamp()
