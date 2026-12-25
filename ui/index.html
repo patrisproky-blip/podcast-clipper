@@ -269,6 +269,14 @@ main.wide{max-width:min(2000px,100%)}
 .ylist .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #yw_chlist{max-height:62vh;overflow:auto}
 #ymodal h3{margin:14px 0 8px;font-size:15px}
+
+.ycard .th .ywd{left:auto;right:8px}
+.ycard .th .ywd.on{background:#34c759}
+.ycard .th .ywd svg{fill:none!important}
+.ycard.done .th img{opacity:.55}
+.ycard.done .tt{opacity:.6}
+.ycard .th .ypb{background:#ff3b30;height:4px;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.ycard .th .ywb{position:absolute;left:8px;bottom:12px;font-style:normal;background:rgba(0,0,0,.72);color:#fff;font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px}
 </style>
 </head>
 <body>
@@ -635,7 +643,7 @@ function showTab(t){
   if(t==="stream"){ favLoad(); recLoad(); }
   document.querySelector("main").classList.toggle("wide",t==="ytw");
   ["topadd","herot","herop"].forEach(i=>{ const e=$(i); if(e) e.classList.toggle("hide",t==="ytw"); });
-  if(t==="ytw"){ ywChLoad(); if(!$("yw_results").children.length||$("yw_head").textContent.startsWith("Nové")) ywFeed(ywFeedPage); }
+  if(t==="ytw"){ ywChLoad(); (ywWLoaded?Promise.resolve():ywWatchLoad()).then(()=>{ if(!$("yw_results").children.length||$("yw_head").textContent.startsWith("Nové")) ywFeed(ywFeedPage); }); }
   if(t!=="ytw"&&typeof ywStop==="function"&&ywInfo) ywClose();
 }
 
@@ -980,8 +988,8 @@ async function ywLater(){
 }
 function ywCards(res){
   ywCur={}; res.forEach(v=>{ ywCur[v.id]=v; }); const pos=ywPosAll();
-  $("yw_results").innerHTML=res.map(v=>`<div class="ycard" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
-    <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}${pos[v.id]?`<i class="ypb" style="width:${Math.min(100,pos[v.id].t/pos[v.id].d*100)}%"></i>`:""}</div>
+  $("yw_results").innerHTML=res.map(v=>`<div class="ycard ${pos[v.id]&&pos[v.id].done?"done":""}" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
+    <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><button class="ysv ywd ${pos[v.id]&&pos[v.id].done?"on":""}" title="Označit jako zhlédnuté" onclick="event.stopPropagation();ywDone(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}${pos[v.id]?`<i class="ypb" style="width:${pos[v.id].done?100:Math.min(100,pos[v.id].t/(pos[v.id].d||1)*100)}%"></i>`:""}${pos[v.id]&&pos[v.id].done?'<em class="ywb">Zhlédnuto</em>':""}</div>
     <div class="tx"><div class="tt">${v.new?'<span class="nw"></span>':""}${esc(v.title||"Načítám název…")}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
 }
 
@@ -1078,21 +1086,47 @@ function ywSeekTo(x){ const v=$("yw_video"); ywDrag=false; if(isFinite(v.duratio
   const show=()=>{ b.classList.add("ctl"); clearTimeout(tm); tm=setTimeout(()=>{ if(!b.querySelector(".st_bar:hover")) b.classList.remove("ctl"); },2500); };
   b.addEventListener("mousemove",show); b.addEventListener("mouseenter",show); b.addEventListener("touchstart",show,{passive:true}); b.addEventListener("mouseleave",()=>b.classList.remove("ctl")); })();
 
-/* ---- pokračování tam, kde jsi skončil ---- */
-const ywPosAll=()=>{ try{ return JSON.parse(localStorage.getItem("yw_pos")||"{}"); }catch(e){ return {}; } };
-function ywPosSet(id,t,d){
+/* ---- pokračování tam, kde jsi skončil + zhlédnutá videa (ukládá se do aplikace) ---- */
+let ywW={}, ywWLoaded=false, ywPostT=0;
+const ywPosAll=()=>ywW;
+async function ywWatchLoad(){
   try{
-    const m=ywPosAll();
-    if(!id||!isFinite(d)||!d) return;
-    if(t<10||t>d-15) delete m[id]; else m[id]={t:Math.floor(t),d:Math.floor(d),at:Date.now()};
-    const ks=Object.keys(m); if(ks.length>300){ ks.sort((a,b)=>m[a].at-m[b].at).slice(0,ks.length-300).forEach(k=>delete m[k]); }
-    localStorage.setItem("yw_pos",JSON.stringify(m));
+    ywW=await api("/api/ytw/watch"); ywWLoaded=true;
+    try{    // jednorázový převod starších pozic z prohlížeče
+      const old=JSON.parse(localStorage.getItem("yw_pos")||"{}"), items=Object.entries(old).filter(([k])=>!ywW[k]).map(([k,v])=>({id:k,t:v.t,d:v.d}));
+      if(items.length){ await api("/api/ytw/watch","POST",{items}); ywW=await api("/api/ytw/watch"); }
+      localStorage.removeItem("yw_pos");
+    }catch(e){}
   }catch(e){}
 }
-let ywPosT=0;
-function ywPosTick(force){ const v=$("yw_video"); if(!ywInfo||ywInfo.live||!v.duration) return; if(force||Date.now()-ywPosT>5000){ ywPosT=Date.now(); ywPosSet(ywInfo.id,v.currentTime,v.duration); } }
+function ywPosSet(id,t,d,post){
+  if(!id||!isFinite(d)||!d) return;
+  if(t<10&&!ywW[id]) return;
+  ywW[id]={t:Math.floor(t),d:Math.floor(d),done:d>0&&(t>=d*0.9||d-t<=30),at:Date.now()};
+  if(post){ api("/api/ytw/watch","POST",{id,t,d}).catch(()=>{}); ywPostT=Date.now(); }
+}
+function ywPosTick(force){ const v=$("yw_video"); if(!ywInfo||ywInfo.live||!v.duration||!isFinite(v.duration)) return; ywPosSet(ywInfo.id,v.currentTime,v.duration,force||Date.now()-ywPostT>15000); }
 $("yw_video").addEventListener("timeupdate",()=>ywPosTick(false));
 $("yw_video").addEventListener("pause",()=>ywPosTick(true));
+$("yw_video").addEventListener("ended",()=>ywPosTick(true));
+document.addEventListener("visibilitychange",()=>{ if(document.hidden) ywPosTick(true); });
+async function ywDone(id,btn){
+  const cur=ywW[id]&&ywW[id].done, d=(ywCur[id]&&ywCur[id].duration)||(ywW[id]&&ywW[id].d)||0;
+  try{
+    await api("/api/ytw/watch","POST",{id,done:!cur,d});
+    if(cur) delete ywW[id]; else ywW[id]={t:d,d,done:true,at:Date.now()};
+    const card=btn.closest(".ycard");
+    if(!cur&&$("yw_head").textContent.startsWith("Nové")&&card){ card.style.transition="opacity .25s,transform .25s"; card.style.opacity="0"; card.style.transform="scale(.96)"; setTimeout(()=>card.remove(),260); toast("Označeno jako zhlédnuté"); }
+    else if(card){ ywCardStyle(card); toast(cur?"Zrušeno":"Označeno jako zhlédnuté"); }
+  }catch(e){ toast(e.message); }
+}
+function ywCardStyle(card){
+  const w=ywW[card.dataset.id], th=card.querySelector(".th"); let bar=th.querySelector(".ypb");
+  card.classList.toggle("done",!!(w&&w.done));
+  const d=(ywCur[card.dataset.id]&&ywCur[card.dataset.id].duration)||0, pct=w?(w.done?100:Math.min(100,w.t/(w.d||d||1)*100)):0;
+  if(pct>0){ if(!bar){ bar=document.createElement("i"); bar.className="ypb"; th.appendChild(bar); } bar.style.width=pct+"%"; } else if(bar) bar.remove();
+  const bd=card.querySelector(".ywd"); if(bd) bd.classList.toggle("on",!!(w&&w.done));
+}
 /* ---- rychlost a klávesy ---- */
 let ywRateV=1; try{ ywRateV=+localStorage.getItem("yw_rate")||1; }catch(e){}
 function ywRate(x){ ywRateV=+x; if(document.activeElement&&document.activeElement.tagName==="SELECT") document.activeElement.blur(); try{ localStorage.setItem("yw_rate",String(ywRateV)); }catch(e){} const v=$("yw_video"); v.playbackRate=ywRateV; $("yw_rate").value=String(ywRateV); if(ywAud) ywAud.playbackRate=ywRateV; $("yw_rate").value=String(ywRateV); }
@@ -1203,7 +1237,7 @@ async function ywOpen(id){
     const pick=await ywBest(i.qualities);
     $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")+(q.codec==="vp9"||q.codec==="av1"?" · náročné":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
-    $("yw_qual").value=pick.q; const p=ywPosAll()[i.id]; const st=(p&&!i.live)?p.t:0; if(st) toast("Pokračuji od "+ywMS(st)); ywPlay(pick.q,st,true);
+    $("yw_qual").value=pick.q; const p=ywPosAll()[i.id]; const st=(p&&!p.done&&!i.live)?p.t:0; if(st) toast("Pokračuji od "+ywMS(st)); ywPlay(pick.q,st,true);
   }catch(e){ $("yw_title").textContent=e.message; }
 }
 function ywPlay(q,t,auto){

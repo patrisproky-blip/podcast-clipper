@@ -830,7 +830,7 @@ def index():
 
 
 # velké seznamy (kanály, uložená videa, streameři) mají vlastní endpointy, ať se neposílají při každém dotazu na stav
-_STATE_HIDDEN_SETTINGS = ("api_key", "gemini_key", "yt_client", "yt_token", "ytchannels", "ytlater", "streamers")
+_STATE_HIDDEN_SETTINGS = ("api_key", "gemini_key", "yt_client", "yt_token", "ytchannels", "ytlater", "streamers", "ytwatch")
 
 
 @app.get("/api/state")
@@ -1372,6 +1372,46 @@ def _ytfeed_one(ch):
     return out
 
 
+def _yt_is_done(t, d):
+    return bool(d) and (t >= d * 0.9 or d - t <= 30)
+
+
+@app.get("/api/ytw/watch")
+def api_ytw_watch():
+    return jsonify(load_settings().get("ytwatch") or {})
+
+
+@app.post("/api/ytw/watch")
+def api_ytw_watch_set():
+    """Průběh sledování: {items:[{id,t,d}]} nebo {id, done:true/false}. Zhlédnutá videa se nenabízejí v přehledu."""
+    body = request.get_json(silent=True) or {}
+    items = body.get("items") or [body]
+    st = load_settings()
+    w = st.get("ytwatch") or {}
+    for it in items[:500]:
+        vid = str(it.get("id", ""))
+        if not re.fullmatch(r"[\w-]{6,20}", vid):
+            continue
+        try:
+            t, d = float(it.get("t") or 0), float(it.get("d") or 0)
+        except (TypeError, ValueError):
+            continue
+        if it.get("done") is True:
+            old = w.get(vid) or {}
+            d = d or old.get("d") or 0
+            w[vid] = {"t": int(d), "d": int(d), "done": True, "at": time.time()}
+        elif it.get("done") is False:
+            w.pop(vid, None)
+        elif t >= 10 and d > 0:
+            w[vid] = {"t": int(t), "d": int(d), "done": _yt_is_done(t, d), "at": time.time()}
+    if len(w) > 4000:
+        for k in sorted(w, key=lambda k: w[k].get("at", 0))[: len(w) - 4000]:
+            w.pop(k, None)
+    st["ytwatch"] = w
+    save_settings(st)
+    return jsonify(ok=True)
+
+
 @app.get("/api/ytw/feed")
 def api_ytw_feed():
     """Společný přehled nejnovějších videí ze všech sledovaných kanálů, po 6 na stránku."""
@@ -1408,7 +1448,8 @@ def api_ytw_feed():
         ranked.sort(key=lambda t: (t[0], t[1]))
         _ytfeed.update(at=time.time() - (540 if failed else 0), items=[t[2] for t in ranked], failed=failed)
     names = {c["name"] for c in chans}
-    items = [v for v in _ytfeed["items"] if v["channel"] in names]
+    done = {k for k, x in (load_settings().get("ytwatch") or {}).items() if x.get("done")}
+    items = [v for v in _ytfeed["items"] if v["channel"] in names and v["id"] not in done]     # zhlédnutá videa se nenabízejí
     try:
         per = min(48, max(6, int(request.args.get("per", 6))))
     except ValueError:
