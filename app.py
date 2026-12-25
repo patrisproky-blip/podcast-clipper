@@ -283,16 +283,27 @@ channels_lock = threading.Lock()
 wake = threading.Event()
 
 
+_CH_CACHE = {"key": None, "val": []}
+
+
 def load_channels():
-    if CHANNELS_FILE.exists():
+    import copy
+    try:
+        st = CHANNELS_FILE.stat()
+    except OSError:
+        return []
+    key = (st.st_mtime_ns, st.st_size)
+    if _CH_CACHE["key"] != key:
         try:
-            return json.loads(CHANNELS_FILE.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
+            _CH_CACHE["val"] = json.loads(CHANNELS_FILE.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
             return []
-    return []
+        _CH_CACHE["key"] = key
+    return copy.deepcopy(_CH_CACHE["val"])
 
 
 def save_channels(chs):
+    _CH_CACHE["key"] = None
     CHANNELS_FILE.write_text(json.dumps(chs, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -818,6 +829,10 @@ def index():
     return send_from_directory(UI_DIR, "index.html")
 
 
+# velké seznamy (kanály, uložená videa, streameři) mají vlastní endpointy, ať se neposílají při každém dotazu na stav
+_STATE_HIDDEN_SETTINGS = ("api_key", "gemini_key", "yt_client", "yt_token", "ytchannels", "ytlater", "streamers")
+
+
 @app.get("/api/state")
 def api_state():
     s = load_settings()
@@ -827,7 +842,7 @@ def api_state():
         "selection_mode": cfg["selection_mode"],
         "jobs": [_public_job(jobs[i]) for i in reversed(job_order) if i in jobs],
         "channels": load_channels(),
-        "settings": {k: v for k, v in s.items() if k not in ("api_key", "gemini_key", "yt_client", "yt_token")},
+        "settings": {k: v for k, v in s.items() if k not in _STATE_HIDDEN_SETTINGS},
         "has_gemini_key": bool(s.get("gemini_key")),
         "output_dir": cfg["output_dir"], "default_output_dir": str(DATA / "Klipy"),
         "yt_client": bool(s.get("yt_client")), "yt_connected": bool(s.get("yt_token")),
@@ -1559,9 +1574,17 @@ def api_ytw_info(vid):
             d = _ytw[vid] = _ytw_extract(_ytw_alias.get(vid) or f"https://www.youtube.com/watch?v={vid}", vid if vid in _ytw_alias else None)
         except Exception as e:  # noqa: BLE001
             return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
+        _ytw_prune()
     qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0), "codec": d["formats"][k].get("codec", ""), "vc": d["formats"][k].get("vc", ""), "ext": d["formats"][k].get("ext", "mp4"), "w": d["formats"][k].get("w", 0), "tbr": d["formats"][k].get("tbr", 0)} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
                    url=d.get("src") or f"https://www.youtube.com/watch?v={vid}")
+
+
+def _ytw_prune():
+    """Přehrávač si pamatuje jen posledních pár videí (odkazy stejně za hodinu expirují)."""
+    if len(_ytw) > 40:
+        for k in sorted(_ytw, key=lambda k: _ytw[k].get("at", 0))[: len(_ytw) - 40]:
+            _ytw.pop(k, None)
 
 
 def _ytw_get(vid, fid):
