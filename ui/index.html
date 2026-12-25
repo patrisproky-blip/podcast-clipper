@@ -1025,7 +1025,7 @@ async function ywFeed(page,force){
     const r=await api(`/api/ytw/feed?page=${ywFeedPage}&per=${ywPer()}${force?"&force=1":""}`);
     if(!r.channels){ $("yw_head").innerHTML=""; $("yw_results").innerHTML=""; $("yw_msg").textContent="Přidej vpravo kanály, které sleduješ, a tady se ukážou jejich nová videa. Nahoře můžeš i hledat."; return; }
     $("yw_msg").textContent="";
-    $("yw_head").innerHTML=`<span>Nové od sledovaných kanálů</span><button class="small" onclick="ywFeed(1,true)">↻ Obnovit</button>`;
+    $("yw_head").innerHTML=`<span>Nové od sledovaných kanálů${r.failed?` <span class="hint" style="font-weight:400">· ${r.failed} kanálů se teď nepodařilo načíst</span>`:""}</span><button class="small" onclick="ywFeed(1,true)">↻ Obnovit</button>`;
     if(!r.total){ $("yw_results").innerHTML=""; $("yw_msg").textContent="Zatím se nepodařilo načíst žádná videa (nebo nic nevyšlo)."; return; }
     ywCards(r.results);
     $("yw_pager").innerHTML=r.pages>1?`<button class="small" ${r.page<=1?"disabled":""} onclick="ywFeed(${r.page-1})">‹ Novější</button><span>Strana ${r.page} z ${r.pages}</span><button class="small" ${r.page>=r.pages?"disabled":""} onclick="ywFeed(${r.page+1})">Starší ›</button>`:"";

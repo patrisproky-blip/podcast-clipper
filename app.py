@@ -1323,7 +1323,8 @@ def api_ytw_channel_videos():
                                               "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in ents])
 
 
-_ytfeed = {"at": 0.0, "items": []}
+_ytfeed = {"at": 0.0, "items": [], "failed": 0}
+_ytfeed_cache = {}
 
 
 def _ytfeed_one(ch):
@@ -1363,21 +1364,34 @@ def api_ytw_feed():
     chans = load_settings().get("ytchannels") or []
     if time.time() - _ytfeed["at"] > 600 or request.args.get("force"):
         def one(ch):
-            try:
-                if not ch.get("cid"):          # starší kanály: dohledat id kanálu
-                    ch["cid"] = _ytch_fetch(ch["url"], 1)[3]
-                    st = load_settings()
-                    for x in st.get("ytchannels") or []:
-                        if x.get("url") == ch["url"]:
-                            x["cid"] = ch["cid"]
-                    save_settings(st)
-                return _ytfeed_one(ch)
-            except Exception:  # noqa: BLE001
-                return []
-        with ThreadPoolExecutor(max_workers=12) as ex:
-            items = [v for lst in ex.map(one, chans) for v in lst]
-        items.sort(key=lambda v: -v["published"])
-        _ytfeed.update(at=time.time(), items=items)
+            err = None
+            for attempt in range(3):             # RSS YouTube občas na chvíli selže
+                try:
+                    if not ch.get("cid"):        # starší kanály: dohledat id kanálu
+                        ch["cid"] = _ytch_fetch(ch["url"], 1)[3]
+                        st = load_settings()
+                        for x in st.get("ytchannels") or []:
+                            if x.get("url") == ch["url"]:
+                                x["cid"] = ch["cid"]
+                        save_settings(st)
+                    res = _ytfeed_one(ch)
+                    _ytfeed_cache[ch["url"]] = res
+                    return res, False
+                except Exception as e:  # noqa: BLE001
+                    err = e
+                    time.sleep(0.6 * (attempt + 1))
+            logging.warning("Kanál %s: načtení videí selhalo: %s", ch.get("name"), err)
+            return _ytfeed_cache.get(ch["url"], []), True      # při chybě zůstanou poslední známá videa
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            out = list(ex.map(one, chans))
+        failed = sum(1 for _r, f in out if f)
+        # nejnovější videa ze VŠECH kanálů: v každém kole jedno video z každého kanálu (od nejnovějšího), v kole podle data
+        ranked = []
+        for lst, _f in out:
+            for rank, v in enumerate(sorted(lst, key=lambda v: -v["published"])):
+                ranked.append((rank, -v["published"], v))
+        ranked.sort(key=lambda t: (t[0], t[1]))
+        _ytfeed.update(at=time.time() - (540 if failed else 0), items=[t[2] for t in ranked], failed=failed)
     names = {c["name"] for c in chans}
     items = [v for v in _ytfeed["items"] if v["channel"] in names]
     try:
@@ -1389,7 +1403,8 @@ def api_ytw_feed():
         page = min(max(1, int(request.args.get("page", 1))), pages)
     except ValueError:
         page = 1
-    return jsonify(results=items[(page - 1) * per: page * per], page=page, pages=pages, total=len(items), channels=len(chans))
+    return jsonify(results=items[(page - 1) * per: page * per], page=page, pages=pages, total=len(items), channels=len(chans),
+                   failed=_ytfeed.get("failed", 0))
 
 
 @app.get("/api/ytw/later")
