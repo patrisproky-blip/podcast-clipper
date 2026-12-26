@@ -572,6 +572,16 @@ def _refresh_live_status(urls):
         _live_status["busy"] = False
 
 
+@app.post("/api/streamers/warm")
+def api_streamers_warm():
+    """Předběžné zjištění údajů o streamu (při najetí myší), aby se po kliknutí otevřel hned."""
+    import live
+    url = str((request.get_json(silent=True) or {}).get("url", ""))
+    if LIVE_RE.match(url):
+        threading.Thread(target=live.probe, args=(url,), daemon=True).start()
+    return jsonify(ok=True)
+
+
 @app.get("/api/streamers/status")
 def api_streamers_status():
     """Které z uložených streamerů právě vysílají (výsledek se drží 90 s, zjišťuje se na pozadí)."""
@@ -1102,6 +1112,7 @@ def api_recording_delete(sess):
 
 
 # ----------------------------------------------------------------- YouTube bez reklam (vlastní přehrávač)
+_ytw_locks = {}
 _ytw = {}      # id videa -> {"at", "title", "formats": {fid: {...}}, "allowed": set()}
 
 
@@ -1113,7 +1124,8 @@ def _ytw_codec(vc):
 def _ytw_extract(url, vid=None):
     import yt_dlp
     from downloader import _base_opts
-    opts = _base_opts() | {"skip_download": True, "noplaylist": True}
+    opts = _base_opts() | {"skip_download": True, "noplaylist": True, "retries": 2, "extractor_retries": 1, "socket_timeout": 15,
+                           "extractor_args": {"youtube": {"skip": ["translated_subs"]}}}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     best = {}
@@ -1338,7 +1350,7 @@ def api_ytw_channel_videos():
                                               "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"} for e in ents])
 
 
-_ytfeed = {"at": 0.0, "items": [], "failed": 0}
+_ytfeed = {"at": 0.0, "items": [], "failed": 0, "busy": False}
 _ytfeed_cache = {}
 
 
@@ -1412,12 +1424,9 @@ def api_ytw_watch_set():
     return jsonify(ok=True)
 
 
-@app.get("/api/ytw/feed")
-def api_ytw_feed():
-    """Společný přehled nejnovějších videí ze všech sledovaných kanálů, po 6 na stránku."""
+def _ytfeed_refresh(chans):
     from concurrent.futures import ThreadPoolExecutor
-    chans = load_settings().get("ytchannels") or []
-    if time.time() - _ytfeed["at"] > 600 or request.args.get("force"):
+    try:
         def one(ch):
             err = None
             for attempt in range(3):             # RSS YouTube občas na chvíli selže
@@ -1437,7 +1446,7 @@ def api_ytw_feed():
                     time.sleep(0.6 * (attempt + 1))
             logging.warning("Kanál %s: načtení videí selhalo: %s", ch.get("name"), err)
             return _ytfeed_cache.get(ch["url"], []), True      # při chybě zůstanou poslední známá videa
-        with ThreadPoolExecutor(max_workers=8) as ex:
+        with ThreadPoolExecutor(max_workers=12) as ex:
             out = list(ex.map(one, chans))
         failed = sum(1 for _r, f in out if f)
         # nejnovější videa ze VŠECH kanálů: v každém kole jedno video z každého kanálu (od nejnovějšího), v kole podle data
@@ -1446,7 +1455,32 @@ def api_ytw_feed():
             for rank, v in enumerate(sorted(lst, key=lambda v: -v["published"])):
                 ranked.append((rank, -v["published"], v))
         ranked.sort(key=lambda t: (t[0], t[1]))
-        _ytfeed.update(at=time.time() - (540 if failed else 0), items=[t[2] for t in ranked], failed=failed)
+        items = [t[2] for t in ranked]
+        _ytfeed.update(at=time.time() - (540 if failed else 0), items=items, failed=failed)
+        try:
+            (DATA / "ytfeed.json").write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
+    finally:
+        _ytfeed["busy"] = False
+
+
+try:                      # po spuštění aplikace se přehled ukáže hned z posledního uložení
+    _ytfeed["items"] = json.loads((DATA / "ytfeed.json").read_text(encoding="utf-8")).get("items", [])
+except (OSError, ValueError):
+    pass
+
+
+@app.get("/api/ytw/feed")
+def api_ytw_feed():
+    """Společný přehled nejnovějších videí ze všech sledovaných kanálů, po 6 na stránku."""
+    chans = load_settings().get("ytchannels") or []
+    stale = time.time() - _ytfeed["at"] > 600
+    if request.args.get("force") or (stale and not _ytfeed["items"]):
+        _ytfeed_refresh(chans)                      # poprvé (nebo ručně) se čeká na čerstvá data
+    elif stale and not _ytfeed["busy"]:             # jinak se hned ukáže, co je uložené, a obnova běží na pozadí
+        _ytfeed["busy"] = True
+        threading.Thread(target=_ytfeed_refresh, args=(chans,), daemon=True).start()
     names = {c["name"] for c in chans}
     done = {k for k, x in (load_settings().get("ytwatch") or {}).items() if x.get("done")}
     items = [v for v in _ytfeed["items"] if v["channel"] in names and v["id"] not in done]     # zhlédnutá videa se nenabízejí
@@ -1460,7 +1494,7 @@ def api_ytw_feed():
     except ValueError:
         page = 1
     return jsonify(results=items[(page - 1) * per: page * per], page=page, pages=pages, total=len(items), channels=len(chans),
-                   failed=_ytfeed.get("failed", 0))
+                   failed=_ytfeed.get("failed", 0), refreshing=bool(_ytfeed.get("busy")))
 
 
 @app.get("/api/ytw/later")
@@ -1609,13 +1643,14 @@ def api_ytw_import():
 def api_ytw_info(vid):
     if not re.fullmatch(r"[\w-]{6,20}", vid):
         abort(404)
-    d = _ytw.get(vid)
-    if not d or time.time() - d["at"] > 1800:
-        try:
-            d = _ytw[vid] = _ytw_extract(_ytw_alias.get(vid) or f"https://www.youtube.com/watch?v={vid}", vid if vid in _ytw_alias else None)
-        except Exception as e:  # noqa: BLE001
-            return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
-        _ytw_prune()
+    with _ytw_locks.setdefault(vid, threading.Lock()):       # předběžné načtení a otevření videa se nespouští dvakrát
+        d = _ytw.get(vid)
+        if not d or time.time() - d["at"] > 1800:
+            try:
+                d = _ytw[vid] = _ytw_extract(_ytw_alias.get(vid) or f"https://www.youtube.com/watch?v={vid}", vid if vid in _ytw_alias else None)
+            except Exception as e:  # noqa: BLE001
+                return jsonify(error=f"Video se nepodařilo načíst: {str(e)[:160]}"), 502
+            _ytw_prune()
     qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0), "codec": d["formats"][k].get("codec", ""), "vc": d["formats"][k].get("vc", ""), "ext": d["formats"][k].get("ext", "mp4"), "w": d["formats"][k].get("w", 0), "tbr": d["formats"][k].get("tbr", 0)} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
                    url=d.get("src") or f"https://www.youtube.com/watch?v={vid}")

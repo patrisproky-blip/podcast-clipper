@@ -18,7 +18,7 @@ def _http_json(url, data=None, headers=None):
     import urllib.request
     h = {"User-Agent": "Mozilla/5.0", "Accept": "application/json"} | (headers or {})
     req = urllib.request.Request(url, data=json.dumps(data).encode() if data else None, headers=h)
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with urllib.request.urlopen(req, timeout=5) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
@@ -51,16 +51,40 @@ def stream_start(url):
     return None
 
 
+_PROBE = {}
+_PROBE_LOCK = {}
+
+
 def probe(url):
-    """Vrátí {live: bool, title, id}. Nikdy nevyhodí chybu (neznámé = ne živé)."""
+    """Vrátí {live: bool, title, id}. Nikdy nevyhodí chybu (neznámé = ne živé). Výsledek se 45 s pamatuje (kontrola seznamu streamerů a otevření streamu ho sdílí)."""
+    import threading
+    with _PROBE_LOCK.setdefault(url, threading.Lock()):
+        hit = _PROBE.get(url)
+        if hit and time.time() - hit[0] < 45:
+            return dict(hit[1])
+        res = _probe(url)
+        _PROBE[url] = (time.time() - (0 if res.get("id") or res.get("live") else 40), res)      # neúspěch se pamatuje jen chvíli
+        return dict(res)
+
+
+def _probe(url):
     try:
+        import threading
+
         import yt_dlp
+        box = {}
+        th = None
+        if "twitch.tv" in url or "kick.com" in url:      # začátek vysílání se zjišťuje souběžně s načtením streamu
+            th = threading.Thread(target=lambda: box.update(st=stream_start(url)), daemon=True)
+            th.start()
         with yt_dlp.YoutubeDL(_ydl_opts()) as ydl:
             info = ydl.extract_info(url, download=False)
         is_live = bool(info.get("is_live")) or info.get("live_status") == "is_live"
         st = info.get("release_timestamp") or info.get("timestamp")
         if is_live and not (isinstance(st, (int, float)) and 0 < time.time() - st < 86400 * 2):
-            st = stream_start(url) or st        # Twitch / Kick: skutečný začátek vysílání
+            if th:
+                th.join(timeout=6)
+            st = box.get("st") or (stream_start(url) if not th else None) or st
         return {"live": is_live,
                 "start_ts": st,
                 "was_live": bool(info.get("was_live")) or info.get("live_status") in ("was_live", "post_live"),
