@@ -1296,7 +1296,8 @@ def api_ytw_channels():
     out = []
     for x in lst:
         latest = _ytch["latest"].get(x["url"])
-        new = len([i for i in latest if i not in set(x.get("seen") or [])]) if latest is not None else 0
+        seen = set(x.get("seen") or [])
+        new = len([i for i in latest if i not in seen]) if latest is not None else 0
         out.append({"name": x["name"], "url": x["url"], "new": new, "avatar": x.get("avatar", "")})
     return jsonify(out)
 
@@ -1661,6 +1662,7 @@ def _ytw_prune():
     if len(_ytw) > 40:
         for k in sorted(_ytw, key=lambda k: _ytw[k].get("at", 0))[: len(_ytw) - 40]:
             _ytw.pop(k, None)
+            _ytw_locks.pop(k, None)
 
 
 def _ytw_get(vid, fid):
@@ -1927,7 +1929,7 @@ def start_live(url, layout=None, manual=False, record=True):
         try:
             live.record(url, live_dir, sess, chunk_s, on_part, lambda: bool(job.get("cancel")),
                         lambda t, p=None: (job.update(t0=job["t0"] or time.time()) if t.startswith("Nahrávám") else None,
-                                           job.update(stage=t, **({'pct': p} if p is not None else {}))), log=lambda m: job["log"].append(str(m)))
+                                           job.update(stage=t, **({'pct': p} if p is not None else {}))), log=lambda m: (job["log"].append(str(m)), job["log"].__delitem__(slice(None, -200))))
             job["finished"] = True
             if job["manual"]:
                 dispatch_manual(job, info["title"], sess)
@@ -2811,6 +2813,12 @@ def main():
     p.add_argument("--selftest", action="store_true", help="ověří sestavenou aplikaci a skončí")
     args = p.parse_args()
 
+    try:        # záznam chyb se nesmí donekonečna zvětšovat: nad 5 MB se ponechá jen konec
+        lg = DATA / "app.log"
+        if lg.exists() and lg.stat().st_size > 5 * 1024 * 1024:
+            lg.write_bytes(lg.read_bytes()[-1024 * 1024:])
+    except OSError:
+        pass
     redirect_output_when_windowed(DATA / "app.log")
     setup_environment()
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
