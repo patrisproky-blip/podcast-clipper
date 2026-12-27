@@ -1122,10 +1122,23 @@ def _ytw_codec(vc):
 
 
 def _ytw_extract(url, vid=None):
+    """Rychlá cesta (klient bez nutnosti řešit n-sig přes JS) a při nezdaru běžná extrakce."""
+    if "youtu" in url:
+        try:
+            r = _ytw_extract_do(url, vid, {"player_client": ["android_vr"], "skip": ["translated_subs", "webpage", "configs"]})
+            hs = [f.get("h", 0) for f in r["formats"].values()]
+            if r.get("live") or (hs and max(hs) >= 1080):
+                return r
+        except Exception:
+            pass
+    return _ytw_extract_do(url, vid, {"skip": ["translated_subs"]})
+
+
+def _ytw_extract_do(url, vid, yargs):
     import yt_dlp
     from downloader import _base_opts
     opts = _base_opts() | {"skip_download": True, "noplaylist": True, "retries": 2, "extractor_retries": 1, "socket_timeout": 15,
-                           "extractor_args": {"youtube": {"skip": ["translated_subs"]}}}
+                           "extractor_args": {"youtube": yargs}}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     best = {}
@@ -1646,7 +1659,7 @@ def api_ytw_info(vid):
         abort(404)
     with _ytw_locks.setdefault(vid, threading.Lock()):       # předběžné načtení a otevření videa se nespouští dvakrát
         d = _ytw.get(vid)
-        if not d or time.time() - d["at"] > 1800:
+        if not d or time.time() - d["at"] > 3 * 3600:
             try:
                 d = _ytw[vid] = _ytw_extract(_ytw_alias.get(vid) or f"https://www.youtube.com/watch?v={vid}", vid if vid in _ytw_alias else None)
             except Exception as e:  # noqa: BLE001
@@ -1659,7 +1672,7 @@ def api_ytw_info(vid):
 
 def _ytw_prune():
     """Přehrávač si pamatuje jen posledních pár videí (odkazy stejně za hodinu expirují)."""
-    if len(_ytw) > 40:
+    if len(_ytw) > 80:
         for k in sorted(_ytw, key=lambda k: _ytw[k].get("at", 0))[: len(_ytw) - 40]:
             _ytw.pop(k, None)
             _ytw_locks.pop(k, None)

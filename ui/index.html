@@ -1133,6 +1133,8 @@ function ywCardStyle(card){
 /* ---- zrychlení: předběžné načtení při najetí myší, předběžné stažení přehrávače ---- */
 const ywWarmed={};
 function ywWarm(id){ if(!id||ywWarmed[id]&&Date.now()-ywWarmed[id]<1200000) return; ywWarmed[id]=Date.now(); fetch(`/api/ytw/${encodeURIComponent(id)}/info`).catch(()=>{}); }
+let ywTopT=null;
+new MutationObserver(()=>{ clearTimeout(ywTopT); ywTopT=setTimeout(()=>{ const t=$("tab-ytw"); if(!t||t.offsetParent===null||document.hidden) return; [...$("yw_results").querySelectorAll(".ycard")].slice(0,4).forEach((c,i)=>setTimeout(()=>{ if(t.offsetParent!==null) ywWarm(c.dataset.id); },i*2000)); },1200); }).observe($("yw_results"),{childList:true});
 let ywHT=null;
 $("yw_results").addEventListener("mouseover",e=>{ const c=e.target.closest(".ycard"); if(!c) return; clearTimeout(ywHT); ywHT=setTimeout(()=>ywWarm(c.dataset.id),250); });
 $("yw_results").addEventListener("mouseout",()=>clearTimeout(ywHT));
