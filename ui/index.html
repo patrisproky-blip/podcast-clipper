@@ -1631,7 +1631,7 @@ async function refresh(){
   const done=state.jobs.filter(j=>j.status==="done").length;
   if(lastDone!==-1 && done!==lastDone && ["clips","live"].includes(tab)) loadClips();
   lastDone=done;
-  setTimeout(refresh, document.hidden ? 15000 : (active ? 2000 : 6000));
+  setTimeout(refresh, document.hidden ? 15000 : (active ? 2000 : 8000));
 }
 $("s_whisper_model").addEventListener("change",()=>$("maxtrfield").classList.toggle("hide",$("s_whisper_model").value!=="auto"));
 $("s_layout_mode").addEventListener("change",()=>$("camfields").classList.toggle("hide",$("s_layout_mode").value!=="stream"));
