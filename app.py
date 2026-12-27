@@ -2816,7 +2816,26 @@ def selftest():
     return 1 if failed else 0
 
 
+def _warmup():
+    """Na pozadí předem natáhne těžké moduly (yt-dlp, extraktor YouTube) a naváže spojení, aby první video nečekalo."""
+    try:
+        import yt_dlp
+        from yt_dlp.extractor import youtube  # noqa: F401
+        try:
+            import yt_dlp_ejs  # noqa: F401
+        except Exception:
+            pass
+        for h in ("www.youtube.com", "i.ytimg.com"):
+            try:
+                socket.getaddrinfo(h, 443)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def main():
+    threading.Thread(target=_warmup, daemon=True).start()
     _clean_live_leftovers()
     multiprocessing.freeze_support()
     p = argparse.ArgumentParser()
