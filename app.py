@@ -1134,6 +1134,14 @@ def _ytw_extract(url, vid=None):
     return _ytw_extract_do(url, vid, {"skip": ["translated_subs"]})
 
 
+def _ytw_pick_sb(sbs):
+    """Z náhledových sad vybere nejmenší s šířkou aspoň 160 px (jinak největší)."""
+    if not sbs:
+        return None
+    ok = [x for x in sbs if x["w"] >= 160]
+    return min(ok, key=lambda x: x["w"]) if ok else max(sbs, key=lambda x: x["w"])
+
+
 def _ytw_extract_do(url, vid, yargs):
     import yt_dlp
     from downloader import _base_opts
@@ -1144,7 +1152,18 @@ def _ytw_extract_do(url, vid, yargs):
     best = {}
     vids = {}
     auds = []
+    sbs = []
     for f in info.get("formats") or []:
+        if f.get("fragments") and (str(f.get("format_id", "")).startswith("sb") or f.get("ext") == "mhtml"):
+            try:
+                fr = [x["url"] for x in f["fragments"] if x.get("url")]
+                if fr and f.get("rows") and f.get("columns"):
+                    per = float(f["fragments"][0].get("duration") or 0) / (int(f["rows"]) * int(f["columns"]))
+                    if per > 0:
+                        sbs.append({"w": int(f.get("width") or 0), "h": int(f.get("height") or 0), "rows": int(f["rows"]), "cols": int(f["columns"]), "per": per, "frags": fr})
+            except (KeyError, TypeError, ValueError, ZeroDivisionError):
+                pass
+            continue
         if not f.get("url"):
             continue
         vc, ac = f.get("vcodec"), f.get("acodec")
@@ -1177,7 +1196,7 @@ def _ytw_extract_do(url, vid, yargs):
         formats["auto"] = {"url": info["url"], "headers": info.get("http_headers") or {}, "proto": "hls", "h": 0}
     return {"id": vid or info.get("id"), "title": info.get("title") or "", "channel": info.get("uploader") or info.get("channel") or "",
             "duration": info.get("duration") or 0, "live": live, "formats": formats, "at": time.time(), "allowed": set(),
-            "thumb": info.get("thumbnail") or "", "src": url}
+            "thumb": info.get("thumbnail") or "", "src": url, "sb": _ytw_pick_sb(sbs), "sbtry": bool(sbs)}
 
 
 _ytw_alias = {}          # id záznamu (Kick, Twitch…) -> původní odkaz
@@ -1687,6 +1706,44 @@ def api_ytw_info(vid):
     qs = [{"q": k, "proto": d["formats"][k]["proto"], "dual": "aurl" in d["formats"][k], "fps": d["formats"][k].get("fps", 0), "codec": d["formats"][k].get("codec", ""), "vc": d["formats"][k].get("vc", ""), "ext": d["formats"][k].get("ext", "mp4"), "w": d["formats"][k].get("w", 0), "tbr": d["formats"][k].get("tbr", 0)} for k in sorted(d["formats"], key=lambda k: -d["formats"][k]["h"])]
     return jsonify(id=vid, title=d["title"], channel=d["channel"], duration=d["duration"], live=d["live"], qualities=qs,
                    url=d.get("src") or f"https://www.youtube.com/watch?v={vid}")
+
+
+@app.get("/api/ytw/<vid>/sb")
+def api_ytw_sb(vid):
+    """Údaje k náhledům na časové ose (sady snímků po mřížce)."""
+    d = _ytw.get(vid)
+    if not d or d.get("live"):
+        return jsonify(sb=None)
+    with _ytw_locks.setdefault(vid, threading.Lock()):
+        if not d.get("sb") and not d.get("sbtry"):
+            d["sbtry"] = True
+            try:       # rychlý klient náhledy nevrací: jednou je dohledáme běžnou cestou
+                d["sb"] = _ytw_extract_do(d.get("src") or f"https://www.youtube.com/watch?v={vid}", vid, {"skip": ["translated_subs"]}).get("sb")
+            except Exception:  # noqa: BLE001
+                pass
+    sb = d.get("sb")
+    if not sb:
+        return jsonify(sb=None)
+    return jsonify(sb={k: sb[k] for k in ("w", "h", "rows", "cols", "per")} | {"n": len(sb["frags"])})
+
+
+@app.get("/api/ytw/<vid>/sb/<int:n>")
+def api_ytw_sb_img(vid, n):
+    d = _ytw.get(vid)
+    sb = d and d.get("sb")
+    if not sb or n < 0 or n >= len(sb["frags"]):
+        abort(404)
+    u = sb["frags"][n]
+    if not re.match(r"https://[\w.-]+\.(ytimg\.com|googlevideo\.com|youtube\.com)/", u):
+        abort(404)
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0"}), timeout=10) as r:
+            data = r.read()
+    except Exception:  # noqa: BLE001
+        abort(502)
+    resp = app.response_class(data, mimetype="image/jpeg")
+    resp.headers["Cache-Control"] = "max-age=3600"
+    return resp
 
 
 def _ytw_prune():

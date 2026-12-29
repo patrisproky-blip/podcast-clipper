@@ -230,6 +230,7 @@ main.wide{max-width:min(2000px,100%)}
 /* skrytá lišta se nevykresluje vůbec (rozmazání přes běžící video zbytečně zatěžuje procesor) */
 .st_bar{visibility:hidden;transition:opacity .2s,visibility 0s linear .2s}
 #st_box.ctl .st_bar,.ybox.ctl .st_bar,.ybox.paused .st_bar{visibility:visible;transition-delay:0s}
+.ytip{position:absolute;z-index:6;pointer-events:none;display:none;background:#000;border:2px solid rgba(255,255,255,.85);border-radius:8px;overflow:hidden;box-shadow:0 6px 20px rgba(0,0,0,.5);transform:translateX(-50%)}.ytip .th{background-repeat:no-repeat;background-color:#111}.ytip .tt{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:12px;color:#fff;background:linear-gradient(transparent,rgba(0,0,0,.75));padding:6px 0 2px;font-variant-numeric:tabular-nums}
 .ybox .st_bar{left:12px;right:12px;bottom:12px;flex-wrap:wrap}
 .ybar #yw_seek{order:-1;flex:1 1 100%!important;width:100%}
 .ybar #yw_vol{width:90px!important;flex:0 1 90px}
@@ -1243,13 +1244,29 @@ async function ywBest(qs){
   if(soft) return (parseInt(soft.q)>1080&&fb&&parseInt(fb.q)<=1080)?fb:soft;
   return fb;
 }
+let ywSb=null;
+async function ywSbLoad(id){ ywSb=null; try{ const r=await api(`/api/ytw/${encodeURIComponent(id)}/sb`); if(ywInfo&&ywInfo.id===id) ywSb=r.sb?Object.assign(r.sb,{id}):null; }catch(e){} }
+(function(){
+  const sk=$("yw_seek"), box=$("yw_box"), tip=document.createElement("div"); tip.className="ytip"; tip.innerHTML='<div class="th"></div><div class="tt"></div>'; box.appendChild(tip);
+  const hide=()=>{ tip.style.display="none"; };
+  sk.addEventListener("mousemove",e=>{
+    const v=$("yw_video"), sb=ywSb; if(!sb||!ywInfo||sb.id!==ywInfo.id||!isFinite(v.duration)||!v.duration){ hide(); return; }
+    const r=sk.getBoundingClientRect(), b=box.getBoundingClientRect(); const x=Math.max(0,Math.min(r.width,e.clientX-r.left)); const t=v.duration*x/r.width;
+    const fi=Math.min(Math.floor(t/sb.per),sb.n*sb.rows*sb.cols-1), n=Math.floor(fi/(sb.rows*sb.cols)), k=fi%(sb.rows*sb.cols), col=k%sb.cols, row=Math.floor(k/sb.cols);
+    const z=Math.min(2,200/sb.w), w=Math.round(sb.w*z), h=Math.round(sb.h*z), th=tip.firstChild;
+    th.style.cssText=`width:${w}px;height:${h}px;background-image:url(/api/ytw/${encodeURIComponent(sb.id)}/sb/${n});background-size:${sb.cols*w}px ${sb.rows*h}px;background-position:-${col*w}px -${row*h}px`;
+    tip.lastChild.textContent=ywMS(t);
+    const half=w/2+2, cx=Math.max(half,Math.min(b.width-half,e.clientX-b.left)); tip.style.left=cx+"px"; tip.style.top=(r.top-b.top-h-14)+"px"; tip.style.display="block";
+  });
+  sk.addEventListener("mouseleave",hide); sk.addEventListener("mousedown",hide);
+})();
 async function ywOpen(id){
   ywStop(); $("yw_player").classList.remove("hide"); const c0=ywCur[id]; $("yw_title").textContent=(c0&&c0.title)||"Načítám…"; $("yw_chan").textContent=c0?c0.channel:"";
   $("yw_video").poster=(c0&&c0.thumb)||"";
   $("yw_player").scrollIntoView({behavior:"smooth",block:"nearest"});
   try{
     const i=await api(`/api/ytw/${encodeURIComponent(id)}/info`); ywInfo=i;
-    $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":""); ywSaveBtn();
+    $("yw_title").textContent=i.title; $("yw_chan").textContent=i.channel+(i.live?" · živě":""); ywSaveBtn(); if(!i.live&&/^[\w-]{11}$/.test(i.id)) ywSbLoad(i.id); else ywSb=null;
     const pick=await ywBest(i.qualities);
     $("yw_qual").innerHTML=i.qualities.map(q=>`<option value="${esc(q.q)}">${q.q==="auto"?"Automaticky":esc(q.q)+(q.fps>=50?" · "+Math.round(q.fps)+" fps":"")+(q.codec==="vp9"||q.codec==="av1"?" · náročné":"")}</option>`).join("");
     if(!pick){ $("yw_title").textContent=i.title+" (nepodařilo se najít přehratelný proud)"; return; }
