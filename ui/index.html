@@ -1111,7 +1111,12 @@ function ywPosSet(id,t,d,post){
 function ywPosTick(force){ const v=$("yw_video"); if(!ywInfo||ywInfo.live||!v.duration||!isFinite(v.duration)) return; ywPosSet(ywInfo.id,v.currentTime,v.duration,force||Date.now()-ywPostT>15000); }
 $("yw_video").addEventListener("timeupdate",()=>ywPosTick(false));
 $("yw_video").addEventListener("pause",()=>ywPosTick(true));
-$("yw_video").addEventListener("ended",()=>ywPosTick(true));
+$("yw_video").addEventListener("ended",()=>{
+  ywPosTick(true);
+  if(!ywInfo||ywInfo.live) return;
+  if(document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  setTimeout(()=>{ if($("yw_video").ended){ ywClose(); $("yw_q").value=""; ywFeed(1,false); $("tab-ytw").scrollIntoView({behavior:"smooth",block:"start"}); } },600);
+});
 document.addEventListener("visibilitychange",()=>{ if(document.hidden) ywPosTick(true); });
 async function ywDone(id,btn){
   const cur=ywW[id]&&ywW[id].done, d=(ywCur[id]&&ywCur[id].duration)||(ywW[id]&&ywW[id].d)||0;
