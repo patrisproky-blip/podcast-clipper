@@ -1475,8 +1475,27 @@ def _ytfeed_refresh(chans):
             (DATA / "ytfeed.json").write_text(json.dumps({"items": items}, ensure_ascii=False), encoding="utf-8")
         except OSError:
             pass
+        threading.Thread(target=_ytw_prewarm, args=([v["id"] for v in items[:6] if v.get("id")],), daemon=True).start()
     finally:
         _ytfeed["busy"] = False
+
+
+def _ytw_prewarm(ids):
+    """Na pozadí připraví odkazy nejnovějších videí z přehledu, aby se otevřela okamžitě (po dvou naráz)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(vid):
+        try:
+            with _ytw_locks.setdefault(vid, threading.Lock()):
+                d = _ytw.get(vid)
+                if not d or time.time() - d["at"] > 3 * 3600:
+                    _ytw[vid] = _ytw_extract(f"https://www.youtube.com/watch?v={vid}")
+                    _ytw[vid]["id"] = vid
+        except Exception:
+            pass
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        list(ex.map(one, ids))
+    _ytw_prune()
 
 
 try:                      # po spuštění aplikace se přehled ukáže hned z posledního uložení
