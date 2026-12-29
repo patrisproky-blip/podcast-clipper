@@ -1318,10 +1318,40 @@ def _ytch_refresh(urls):
         _ytch["busy"] = False
 
 
+_ytlive = {"at": 0.0, "busy": False, "live": {}}
+
+
+def _yt_is_live(url):
+    """Lehká kontrola, jestli kanál právě vysílá živě (stránka /live odkazuje na běžící vysílání)."""
+    try:
+        req = urllib.request.Request(url.rstrip("/") + "/live", headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9",
+                                                                       "Cookie": "CONSENT=YES+1; SOCS=CAI"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            html = r.read(1_500_000).decode("utf-8", "ignore")
+        m = re.search(r'<link rel="canonical" href="https://www\.youtube\.com/watch\?v=', html)
+        return bool(m and re.search(r'"isLiveNow":\s*true|"isLive":\s*true', html))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _ytlive_refresh(urls):
+    from concurrent.futures import ThreadPoolExecutor
+    try:
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            res = list(ex.map(_yt_is_live, urls))
+        _ytlive["live"] = dict(zip(urls, res))
+        _ytlive["at"] = time.time()
+    finally:
+        _ytlive["busy"] = False
+
+
 @app.get("/api/ytw/channels")
 def api_ytw_channels():
     lst = load_settings().get("ytchannels") or []
     urls = [x["url"] for x in lst]
+    if urls and not _ytlive["busy"] and time.time() - _ytlive["at"] > 120:
+        _ytlive["busy"] = True
+        threading.Thread(target=_ytlive_refresh, args=(urls,), daemon=True).start()
     if urls and not _ytch["busy"] and time.time() - _ytch["at"] > 600:
         _ytch["busy"] = True
         threading.Thread(target=_ytch_refresh, args=(urls,), daemon=True).start()
@@ -1330,7 +1360,8 @@ def api_ytw_channels():
         latest = _ytch["latest"].get(x["url"])
         seen = set(x.get("seen") or [])
         new = len([i for i in latest if i not in seen]) if latest is not None else 0
-        out.append({"name": x["name"], "url": x["url"], "new": new, "avatar": x.get("avatar", "")})
+        out.append({"name": x["name"], "url": x["url"], "new": new, "avatar": x.get("avatar", ""),
+                    "live": bool(_ytlive["live"].get(x["url"])), "lc": _ytlive["at"] > 0})
     return jsonify(out)
 
 
