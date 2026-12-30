@@ -1337,9 +1337,13 @@ def _yt_is_live(url):
 def _ytlive_refresh(urls):
     from concurrent.futures import ThreadPoolExecutor
     try:
-        with ThreadPoolExecutor(max_workers=8) as ex:
-            res = list(ex.map(_yt_is_live, urls))
-        _ytlive["live"] = dict(zip(urls, res))
+        # u velkého počtu kanálů se každé kolo zkontroluje jen část (střídavě), ať to zbytečně nezatěžuje
+        n = len(urls)
+        batch = urls if n <= 60 else [urls[(_ytlive.get("pos", 0) + i) % n] for i in range(60)]
+        _ytlive["pos"] = (_ytlive.get("pos", 0) + 60) % max(n, 1)
+        with ThreadPoolExecutor(max_workers=6) as ex:
+            res = list(ex.map(_yt_is_live, batch))
+        _ytlive["live"] = {u: v for u, v in _ytlive["live"].items() if u in urls and u not in batch} | dict(zip(batch, res))
         _ytlive["at"] = time.time()
     finally:
         _ytlive["busy"] = False
