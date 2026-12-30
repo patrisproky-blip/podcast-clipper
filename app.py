@@ -1743,6 +1743,54 @@ def api_ytw_info(vid):
                    url=d.get("src") or f"https://www.youtube.com/watch?v={vid}")
 
 
+_ytdur = {}
+_ytdur_busy = set()
+try:
+    _ytdur.update(json.loads((DATA / "ytdur.json").read_text(encoding="utf-8")))
+except (OSError, ValueError):
+    pass
+
+
+def _ytdur_fetch(vid):
+    """Délka videa z jeho stránky (lehký požadavek); výsledek se ukládá."""
+    try:
+        d = _ytw.get(vid)
+        if d and d.get("duration"):
+            _ytdur[vid] = int(d["duration"])
+            return
+        req = urllib.request.Request(f"https://www.youtube.com/watch?v={vid}", headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9", "Cookie": "CONSENT=YES+1; SOCS=CAI"})
+        with urllib.request.urlopen(req, timeout=8) as r:
+            html = r.read(1_500_000).decode("utf-8", "ignore")
+        m = re.search(r'"lengthSeconds":\s*"(\d+)"', html)
+        if m and int(m.group(1)) > 0:
+            _ytdur[vid] = int(m.group(1))
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        _ytdur_busy.discard(vid)
+
+
+def _ytdur_run(ids):
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        list(ex.map(_ytdur_fetch, ids))
+    try:
+        (DATA / "ytdur.json").write_text(json.dumps(dict(list(_ytdur.items())[-3000:])), encoding="utf-8")
+    except OSError:
+        pass
+
+
+@app.get("/api/ytw/dur")
+def api_ytw_dur():
+    """Délky videí z paměti; chybějící se doplní na pozadí a klient se zeptá znovu."""
+    ids = [i for i in (request.args.get("ids") or "").split(",") if re.fullmatch(r"[\w-]{11}", i)][:60]
+    miss = [i for i in ids if i not in _ytdur and i not in _ytdur_busy]
+    _ytdur_busy.update(miss)
+    if miss:
+        threading.Thread(target=_ytdur_run, args=(miss,), daemon=True).start()
+    return jsonify(dur={i: _ytdur[i] for i in ids if i in _ytdur}, pending=any(i not in _ytdur for i in ids))
+
+
 @app.get("/api/ytw/<vid>/sb")
 def api_ytw_sb(vid):
     """Údaje k náhledům na časové ose (sady snímků po mřížce)."""

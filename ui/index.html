@@ -988,11 +988,21 @@ async function ywLater(){
   if(!l.length){ $("yw_results").innerHTML=""; $("yw_msg").textContent="Zatím nic. Na kartě videa klikni na ikonu záložky vlevo nahoře nebo v přehrávači na „Uložit na později“."; return; }
   ywCards(l.map(x=>({...x,thumb:`https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`,published:0})));
 }
+async function ywDurFill(tries){
+  const cards=[...document.querySelectorAll("#yw_results .ycard")].filter(c=>!c.querySelector(".th b")&&/^[\w-]{11}$/.test(c.dataset.id));
+  if(!cards.length||tries>5) return;
+  try{
+    const r=await api("/api/ytw/dur?ids="+cards.map(c=>c.dataset.id).join(","));
+    cards.forEach(c=>{ const d=r.dur[c.dataset.id]; if(d&&!c.querySelector(".th b")){ const b=document.createElement("b"); b.textContent=ywDur(d); c.querySelector(".th").appendChild(b); } });
+    if(r.pending) setTimeout(()=>ywDurFill(tries+1),2500);
+  }catch(e){}
+}
 function ywCards(res){
   ywCur={}; res.forEach(v=>{ ywCur[v.id]=v; }); const pos=ywPosAll();
   $("yw_results").innerHTML=res.map(v=>`<div class="ycard ${pos[v.id]&&pos[v.id].done?"done":""}" data-id="${esc(v.id)}" onclick="ywOpen(this.dataset.id)">
     <div class="th"><button class="ysv ${ywSaved.has(v.id)?"on":""}" title="Uložit na později" onclick="event.stopPropagation();ywSave(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4.5L5 20V5a1 1 0 0 1 1-1z"/></svg></button><button class="ysv ywd ${pos[v.id]&&pos[v.id].done?"on":""}" title="Označit jako zhlédnuté" onclick="event.stopPropagation();ywDone(this.closest('.ycard').dataset.id,this)"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button><img src="${esc(v.thumb)}" alt="" loading="lazy" decoding="async">${v.duration?`<b>${ywDur(v.duration)}</b>`:""}${pos[v.id]?`<i class="ypb" style="width:${pos[v.id].done?100:Math.min(100,pos[v.id].t/(pos[v.id].d||1)*100)}%"></i>`:""}${pos[v.id]&&pos[v.id].done?'<em class="ywb">Zhlédnuto</em>':""}</div>
     <div class="tx"><div class="tt">${esc(v.title||"Načítám název…")}</div><div class="ch">${v.avatar?`<img src="${esc(v.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`:""}<span>${esc(v.channel)}${v.published?" · "+ywAgo(v.published):""}</span></div></div></div>`).join("");
+  ywDurFill(0);
 }
 
 async function ywChLoad(){
