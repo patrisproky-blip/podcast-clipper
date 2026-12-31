@@ -1223,19 +1223,36 @@ async function ywImGo(){
   }catch(e){ toast(e.message); }
 }
 let ywAud=null, ywSync=[];
-function ywStop(){ if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
+function ywStop(){ clearInterval(window.ywSyncT); if(ywHls){ try{ ywHls.destroy(); }catch(e){} ywHls=null; } const v=$("yw_video"); v.pause(); v.removeAttribute("src"); v.load();
   ywSync.forEach(([ev,fn])=>v.removeEventListener(ev,fn)); ywSync=[]; if(ywAud){ ywAud.pause(); ywAud.removeAttribute("src"); ywAud.load(); ywAud=null; } }
 function ywDual(v,src){
-  // obraz a zvuk jsou zvlášť (kvůli 1080p a víc): zvuk běží v druhém prvku a drží se obrazu
+  // obraz a zvuk jsou zvlášť (kvůli 1080p a víc): zvuk běží v druhém prvku a stále se dorovnává k obrazu
+  clearInterval(window.ywSyncT);
   const a=ywAud=new Audio(); a.preload="auto"; a.src=src.replace(/\/s$/,"/a");
+  let hold=false, holdT=null;
+  const setHold=()=>{ hold=true; clearTimeout(holdT); holdT=setTimeout(()=>{ if(hold){ hold=false; v.play().catch(()=>{}); } },2500); };   // zvuk se nedočkal: obraz se nezasekne
+  a.addEventListener("error",()=>{ if(hold){ hold=false; v.play().catch(()=>{}); } });
   const on=(ev,fn)=>{ v.addEventListener(ev,fn); ywSync.push([ev,fn]); };
-  const fix=()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.25) a.currentTime=v.currentTime; };
-  on("play",()=>{ fix(); a.play().catch(()=>{}); });
-  on("playing",()=>{ fix(); if(!v.paused) a.play().catch(()=>{}); });
-  on("pause",()=>a.pause()); on("waiting",()=>a.pause());
-  on("seeking",()=>{ a.currentTime=v.currentTime; }); on("seeked",fix);
-  on("ratechange",()=>{ a.playbackRate=v.playbackRate; });
-  on("timeupdate",()=>{ if(Math.abs(a.currentTime-v.currentTime)>0.4) a.currentTime=v.currentTime; });
+  const rate=()=>v.playbackRate||1;
+  const seekA=(force)=>{ if(!force&&Math.abs(a.currentTime-v.currentTime)<0.15) return; try{ a.currentTime=v.currentTime+(v.paused?0:0.08); }catch(e){} };      // malá rezerva na dobu přeskočení
+  const release=()=>{ if(!hold) return; if(a.readyState>=3){ hold=false; clearTimeout(holdT); seekA(); a.play().catch(()=>{}); v.play().catch(()=>{}); } };
+  const needHold=()=>{ if(v.paused||a.readyState>=3) return false; setHold(); v.pause(); return true; };   // video počká, až zvuk bude mít data
+  a.addEventListener("canplay",release); a.addEventListener("playing",release);
+  a.addEventListener("waiting",()=>{ if(!v.paused&&!v.ended){ setHold(); v.pause(); } });
+  on("play",()=>{ seekA(); if(!needHold()) a.play().catch(()=>{}); });
+  on("playing",()=>{ if(!hold&&Math.abs(a.currentTime-v.currentTime)>0.15) seekA(); if(!hold) a.play().catch(()=>{}); });
+  on("pause",()=>{ if(!hold) a.pause(); });
+  on("waiting",()=>{ a.pause(); });
+  on("seeking",()=>{ a.currentTime=v.currentTime; }); on("seeked",()=>{ seekA(); if(!v.paused&&!hold) a.play().catch(()=>{}); });
+  on("ratechange",()=>{ a.playbackRate=rate(); });
+  // průběžné dorovnání: velký rozdíl = přeskok, malý = jemné zrychlení/zpomalení zvuku (neslyšné)
+  window.ywSyncT=setInterval(()=>{
+    if(v.paused||v.ended||hold||a.paused||a.readyState<2) { if(!a.paused||true) a.playbackRate=rate(); return; }
+    const d=a.currentTime-v.currentTime;      // kladné = zvuk předbíhá
+    if(Math.abs(d)>0.2){ seekA(); a.playbackRate=rate(); }
+    else if(Math.abs(d)>0.03) a.playbackRate=rate()*(1-Math.max(-0.06,Math.min(0.06,d*0.8)));
+    else a.playbackRate=rate();
+  },150);
   v.muted=true; ywApplyVol();
 }
 async function ywBest(qs){
